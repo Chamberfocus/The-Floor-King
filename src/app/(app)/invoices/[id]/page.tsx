@@ -136,12 +136,13 @@ export default async function InvoicePage({
             size="lg"
             clientName={customer?.full_name}
             email={customer?.email}
-            title="Email this invoice to the customer?"
-            description="Marks the invoice as sent and emails them their branded invoice with a link to view it."
+            phone={customer?.phone}
+            title="Send this invoice to the customer?"
+            description="Marks the invoice as sent and emails and/or texts them their branded invoice with a link to view it."
             sendLabel="Send invoice"
-            skipLabel="Mark sent, no email"
+            skipLabel="Mark sent, no message"
           >
-            <Send className="size-4" /> Email to customer
+            <Send className="size-4" /> Send to customer
           </SendToClient>
         </form>
       </div>

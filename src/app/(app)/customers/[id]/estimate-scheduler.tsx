@@ -29,6 +29,7 @@ export function EstimateScheduler({
   customerId,
   customerName,
   customerEmail,
+  customerPhone,
   autoOpen,
   reps = [],
   defaultRep = null,
@@ -37,6 +38,7 @@ export function EstimateScheduler({
   customerId: string;
   customerName?: string | null;
   customerEmail?: string | null;
+  customerPhone?: string | null;
   autoOpen?: boolean;
   reps?: { id: string; name: string }[];
   /** The client's assigned salesperson — pre-selected so the estimate is
@@ -178,6 +180,7 @@ export function EstimateScheduler({
                     variant="outline"
                     customerName={customerName}
                     customerEmail={customerEmail}
+                    customerPhone={customerPhone}
                     assigneeRole="estimator"
                     title="Confirm this estimate appointment?"
                     description="We'll book it — choose who to notify."
@@ -260,6 +263,7 @@ export function EstimateScheduler({
                 className="w-full"
                 customerName={customerName}
                 customerEmail={customerEmail}
+                customerPhone={customerPhone}
                 assigneeRole="estimator"
                 title="Confirm this estimate appointment?"
                 description="We'll book it — choose who to notify."

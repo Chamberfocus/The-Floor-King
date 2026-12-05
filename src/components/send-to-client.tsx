@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
-import { Mail, MailX } from "lucide-react";
+import { Mail, MailX, MessageSquare } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
   Dialog,
@@ -18,23 +18,24 @@ type ButtonSize = VariantProps<typeof buttonVariants>["size"];
 
 /**
  * A trigger that, before a client-facing action runs, asks whether the CLIENT
- * should get an email. Three outcomes: Send email, Skip email (do the action but
- * don't email), or Cancel. The action itself always still happens on Send/Skip —
- * only the email is gated.
+ * should get an email and/or text. Three outcomes: Send, Skip (do the action
+ * but don't message), or Cancel. The action itself always still happens on
+ * Send/Skip — only the message is gated.
  *
  * Two modes:
  *  • Form (default): place inside a `<form action={serverAction}>`. On Send it
  *    submits with the hidden `fieldName` = "yes"; on Skip = "no". Read that in
- *    the action to decide whether to email.
+ *    the action to decide whether to email/text.
  *  • Callback: pass `onChoose(sendEmail)` to run a handler instead of submitting.
  */
 export function SendToClient({
   clientName,
   email,
+  phone,
   title,
   description,
-  sendLabel = "Send email",
-  skipLabel = "Skip email",
+  sendLabel = "Send email & text",
+  skipLabel = "Skip messages",
   fieldName = "send_email",
   onChoose,
   disabled,
@@ -44,8 +45,9 @@ export function SendToClient({
   className,
 }: {
   clientName?: string | null;
-  /** The client's email — when empty, sending is disabled (nothing to send to). */
+  /** The client's email — when empty, sending is disabled unless a phone is on file. */
   email?: string | null;
+  phone?: string | null;
   title?: string;
   description?: ReactNode;
   sendLabel?: string;
@@ -62,11 +64,10 @@ export function SendToClient({
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const fieldRef = useRef<HTMLInputElement>(null);
-  // null = known to have NO email (send disabled); undefined = unknown (allow
-  // send, the server still guards); a string = show the address.
-  const addr = typeof email === "string" ? email.trim() : "";
-  const knownNoEmail = email === null;
-  const canSend = !knownNoEmail;
+  const emailAddr = typeof email === "string" ? email.trim() : "";
+  const phoneAddr = typeof phone === "string" ? phone.trim() : "";
+  const contactUnknown = email === undefined && phone === undefined;
+  const canSend = contactUnknown || Boolean(emailAddr || phoneAddr);
 
   const openDialog = () => {
     // In form mode, enforce native validation (required fields) before asking.
@@ -89,7 +90,14 @@ export function SendToClient({
   };
 
   const who = clientName?.split(" ")[0] || "the client";
-  const heading = title ?? `Email ${who}?`;
+  const heading = title ?? `Message ${who}?`;
+  const channels = [emailAddr && "email", phoneAddr && "text"].filter(Boolean);
+  const channelLine =
+    channels.length === 2
+      ? "email and text"
+      : channels[0] === "text"
+        ? "text"
+        : "email";
 
   return (
     <>
@@ -116,14 +124,30 @@ export function SendToClient({
               {canSend ? (
                 <>
                   {description ? <>{description} </> : null}
-                  {addr ? (
-                    <>We&rsquo;ll email <span className="font-medium text-foreground">{addr}</span>.</>
+                  {emailAddr || phoneAddr ? (
+                    <>
+                      We&rsquo;ll {channelLine}
+                      {emailAddr ? (
+                        <>
+                          {" "}
+                          <span className="font-medium text-foreground">{emailAddr}</span>
+                        </>
+                      ) : null}
+                      {emailAddr && phoneAddr ? " and " : null}
+                      {phoneAddr ? (
+                        <>
+                          {" "}
+                          <span className="font-medium text-foreground">{phoneAddr}</span>
+                        </>
+                      ) : null}
+                      .
+                    </>
                   ) : null}
                 </>
               ) : (
                 <>
-                  {clientName ? `${clientName} has` : "This client has"} no email on
-                  file, so nothing will be emailed. You can still continue.
+                  {clientName ? `${clientName} has` : "This client has"} no email
+                  or phone on file, so nothing will be sent. You can still continue.
                 </>
               )}
             </DialogDescription>
@@ -137,7 +161,12 @@ export function SendToClient({
             </Button>
             {canSend ? (
               <Button type="button" onClick={() => choose(true)}>
-                <Mail className="size-4" /> {sendLabel}
+                {phoneAddr && !emailAddr ? (
+                  <MessageSquare className="size-4" />
+                ) : (
+                  <Mail className="size-4" />
+                )}{" "}
+                {sendLabel}
               </Button>
             ) : null}
           </DialogFooter>

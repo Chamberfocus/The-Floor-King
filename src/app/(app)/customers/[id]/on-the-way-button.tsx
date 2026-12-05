@@ -10,10 +10,12 @@ export function OnTheWayButton({
   customerId,
   customerName,
   customerEmail,
+  customerPhone,
 }: {
   customerId: string;
   customerName?: string | null;
   customerEmail?: string | null;
+  customerPhone?: string | null;
 }) {
   const [pending, start] = useTransition();
   const run = (sendEmail: boolean) =>
@@ -46,6 +48,7 @@ export function OnTheWayButton({
       disabled={pending}
       clientName={customerName}
       email={customerEmail}
+      phone={customerPhone}
       title="Let the customer know you're on the way?"
       description="Sends an ETA by email and text. Either way it's posted in their portal."
       sendLabel="Email & text"

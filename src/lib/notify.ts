@@ -3,6 +3,7 @@
  * Missing keys or gated-off customer notify are NOT ATTEMPTED, not success.
  */
 import { COMPANY_NAME } from "@/lib/nav";
+import { readMessagingConfig } from "@/lib/messaging-config";
 import type { MessageSendResult } from "@/lib/message-send";
 
 export function siteUrl(): string {
@@ -106,14 +107,13 @@ export async function sendEmail(opts: {
   html: string;
   tags?: { name: string; value: string }[];
 }): Promise<MessageSendResult> {
+  const cfg = readMessagingConfig();
   const key = process.env.RESEND_API_KEY;
-  const from =
-    process.env.NOTIFY_FROM_EMAIL ||
-    `${COMPANY_NAME} <onboarding@resend.dev>`;
+  const from = cfg.emailFrom;
   if (!opts.to?.trim()) {
     return { status: "not_attempted", reason: "No email address." };
   }
-  if (!key) {
+  if (!cfg.emailReady || !key) {
     return {
       status: "not_attempted",
       reason: "Email is not configured (missing API key).",

@@ -4544,6 +4544,7 @@ export function EstimateBuilder({
           <SendToClient
             clientName={customer?.full_name}
             email={customer?.email}
+            phone={customer?.phone}
             title="Save this estimate and preview it?"
             description="We'll save it first, then open the customer copy so you can confirm the email and phone, change them, or add someone else. Nothing is emailed or texted until you send from that preview."
             sendLabel="Save & preview"

@@ -13,7 +13,8 @@ import { invoiceHardDeleteBlocker } from "@/lib/order-deletion";
 import {
   type SaveInvoiceInput,
 } from "@/lib/invoice-calc";
-import { sendEmail, emailLayout, siteUrl } from "@/lib/notify";
+import { emailLayout, siteUrl } from "@/lib/notify";
+import { sendCustomerEmailAndSms } from "@/lib/notify-customer";
 import { advanceFromAutoAction } from "@/lib/workflow-engine";
 import { getCurrentApprovalSnapshot } from "@/lib/data/estimate-approvals";
 import {
@@ -1640,25 +1641,29 @@ export async function emailInvoice(formData: FormData): Promise<void> {
 
   const { data: inv } = await supabase
     .from("invoices")
-    .select("number, customer:customers(full_name, email)")
+    .select("number, customer:customers(full_name, email, phone)")
     .eq("id", id)
     .maybeSingle();
   const cust = inv?.customer as unknown as {
     full_name: string | null;
     email: string | null;
+    phone: string | null;
   } | null;
-  if (!skipClientEmail && cust?.email) {
-    const sent = await sendEmail({
-      to: cust.email,
+  if (!skipClientEmail) {
+    const portalUrl = `${siteUrl()}/portal/invoices/${id}`;
+    const sent = await sendCustomerEmailAndSms({
+      email: cust?.email,
+      phone: cust?.phone,
       subject: `Invoice ${inv?.number ?? ""} from Cleveland Floor King`.trim(),
       html: emailLayout(
         "Your invoice is ready",
-        `<p>Hi ${cust.full_name?.split(" ")[0] ?? "there"},</p>
+        `<p>Hi ${cust?.full_name?.split(" ")[0] ?? "there"},</p>
          <p>Thank you for your business — it's truly appreciated! Your invoice${inv?.number ? ` ${inv.number}` : ""} is ready to view whenever you are.</p>
          <p>If you have any questions, just reply to this email and we'll be glad to help.</p>`,
-        { label: "View your invoice", url: `${siteUrl()}/portal/invoices/${id}` },
+        { label: "View your invoice", url: portalUrl },
         { preheader: `Your invoice${inv?.number ? ` ${inv.number}` : ""} is ready to view.` },
       ),
+      sms: `Cleveland Floor King: invoice${inv?.number ? ` ${inv.number}` : ""} is ready. ${portalUrl}`,
     });
     revalidatePath(`/invoices/${id}`);
     redirect(
@@ -1666,15 +1671,10 @@ export async function emailInvoice(formData: FormData): Promise<void> {
         sent.status === "success" ? "sent" : sent.status === "failed" ? sent.error : sent.reason,
       )}`,
     );
-  } else if (!skipClientEmail) {
-    revalidatePath(`/invoices/${id}`);
-    redirect(
-      `/invoices/${id}?notify=not_attempted&notify_detail=${encodeURIComponent("No email address.")}`,
-    );
   }
 
   revalidatePath(`/invoices/${id}`);
-  redirect(`/invoices/${id}?notify=not_attempted&notify_detail=${encodeURIComponent("Marked sent without emailing.")}`);
+  redirect(`/invoices/${id}?notify=not_attempted&notify_detail=${encodeURIComponent("Marked sent without messaging.")}`);
 }
 
 /**

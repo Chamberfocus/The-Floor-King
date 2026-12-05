@@ -80,6 +80,9 @@ function quickProps(
 
   return {
     customerId: c.id,
+    customerName: c.full_name,
+    customerEmail: c.email,
+    customerPhone: c.phone,
     stages: shared.stages.map((s) => ({ id: s.id, name: s.name, outcome: s.outcome })),
     currentStageId: c.workflow_stage_id ?? null,
     currentStageName: stage?.name ?? null,

@@ -47,6 +47,7 @@ const REQUIRED_FILES = [
   "0182_job_files_storage_least_privilege.sql",
   "0183_po_void_receipt_reversal.sql",
   "0184_inventory_ops_anon_and_documents.sql",
+  "0185_activate_customer_notify.sql",
   "0186_launch_trust_schedule_invoice_guards.sql",
   "0187_catalog_search_pricing_columns.sql",
   "0189_estimate_commission_override.sql",
@@ -4302,6 +4303,14 @@ const REQUIRED_MARKERS = [
       "Do NOT SQL-gate hs_plank_stairs on tile_application",
       "Does NOT invent carton coverage",
       "Does NOT enable accounting",
+    ],
+  },
+  {
+    file: "0185_activate_customer_notify.sql",
+    markers: [
+      "notify_customers = true",
+      "notify_staff = true",
+      "Do NOT set posting_enabled",
     ],
   },
 ];

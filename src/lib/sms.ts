@@ -2,11 +2,12 @@
  * Text messaging. SERVER ONLY.
  * Missing provider config or gated-off notify is NOT ATTEMPTED, not success.
  */
+import { readMessagingConfig } from "@/lib/messaging-config";
 import type { MessageSendResult } from "@/lib/message-send";
 
 /** Normalize a US number to E.164 (+1XXXXXXXXXX). Returns null if unusable. */
 function toE164(to: string): string | null {
-  let d = to.replace(/[^\d+]/g, "");
+  const d = to.replace(/[^\d+]/g, "");
   if (d.startsWith("+")) return d;
   if (d.length === 10) return `+1${d}`;
   if (d.length === 11 && d.startsWith("1")) return `+${d}`;
@@ -18,19 +19,19 @@ export async function sendSms(to: string, body: string): Promise<MessageSendResu
     return { status: "not_attempted", reason: "No phone number." };
   }
 
+  const cfg = readMessagingConfig();
   const telnyxKey = process.env.TELNYX_API_KEY;
   const telnyxFrom = process.env.TELNYX_FROM;
   const twilioSid = process.env.TWILIO_ACCOUNT_SID;
   const twilioFrom = process.env.TWILIO_FROM;
 
-  const useTelnyx = !!(telnyxKey && telnyxFrom);
-  const useTwilio = !useTelnyx && !!(twilioSid && twilioFrom);
-  if (!useTelnyx && !useTwilio) {
+  if (!cfg.smsReady) {
     return {
       status: "not_attempted",
       reason: "Text messaging is not configured.",
     };
   }
+  const useTelnyx = cfg.smsProvider === "telnyx";
 
   const { notifyAllowed } = await import("@/lib/notify-gate");
   if (!(await notifyAllowed({ phone: to }))) {

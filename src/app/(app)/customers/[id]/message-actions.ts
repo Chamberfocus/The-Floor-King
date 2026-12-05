@@ -3,7 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { employeeDbError } from "@/lib/employee-error";
-import { sendEmail, emailLayout, siteUrl } from "@/lib/notify";
+import { emailLayout, siteUrl } from "@/lib/notify";
+import { sendCustomerEmailAndSms } from "@/lib/notify-customer";
 import type { MessageChannel } from "@/lib/types";
 import type { MessageSendResult } from "@/lib/message-send";
 
@@ -54,28 +55,26 @@ export async function postMessage(
   if (channel === "client" && str(formData.get("send_email")) !== "no") {
     const { data: cust } = await supabase
       .from("customers")
-      .select("full_name, email")
+      .select("full_name, email, phone")
       .eq("id", customerId)
       .maybeSingle();
-    const email = (cust?.email as string | null) ?? null;
-    if (!email) {
-      notify = { status: "not_attempted", reason: "No email address on file." };
-    } else {
-      const first = (cust?.full_name as string | null)?.split(" ")[0] ?? "there";
-      notify = await sendEmail({
-        to: email,
-        subject: "A new message from Cleveland Floor King",
-        html: emailLayout(
-          "You have a new message",
-          `<p>Hi ${first},</p>
+    const first = (cust?.full_name as string | null)?.split(" ")[0] ?? "there";
+    const preview = body.length > 140 ? `${body.slice(0, 140)}…` : body;
+    notify = await sendCustomerEmailAndSms({
+      email: (cust?.email as string | null) ?? null,
+      phone: (cust?.phone as string | null) ?? null,
+      subject: "A new message from Cleveland Floor King",
+      html: emailLayout(
+        "You have a new message",
+        `<p>Hi ${first},</p>
            <p>You have a new message from our team:</p>
            <blockquote style="margin:16px 0;padding:12px 16px;border-left:3px solid #123a63;background:#eef4fb;border-radius:8px;color:#374151;white-space:pre-wrap;">${body.replace(/</g, "&lt;")}</blockquote>
            <p>Reply right here in your project portal and we'll get back to you.</p>`,
-          { label: "Open your project", url: `${siteUrl()}/portal` },
-          { preheader: body.slice(0, 120) },
-        ),
-      });
-    }
+        { label: "Open your project", url: `${siteUrl()}/portal` },
+        { preheader: body.slice(0, 120) },
+      ),
+      sms: `Cleveland Floor King: ${preview} View: ${siteUrl()}/portal`,
+    });
   }
 
   revalidatePath(`/customers/${customerId}`);

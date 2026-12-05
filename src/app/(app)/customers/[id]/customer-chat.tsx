@@ -18,12 +18,14 @@ export function CustomerChat({
   customerId,
   customerName,
   customerEmail,
+  customerPhone,
   messages,
   canMarkOfficeOnly = false,
 }: {
   customerId: string;
   customerName?: string | null;
   customerEmail?: string | null;
+  customerPhone?: string | null;
   messages: MessageWithAuthor[];
   /** Sales and the office can hide a note from the warehouse and installers. */
   canMarkOfficeOnly?: boolean;
@@ -36,11 +38,11 @@ export function CustomerChat({
     if (state.ok) formRef.current?.reset();
     if (state.error) toast.error(state.error);
     else if (state.ok && state.notify?.status === "success") {
-      toast.success("Message posted and emailed.");
+      toast.success("Message posted and sent.");
     } else if (state.ok && state.notify?.status === "failed") {
-      toast.error(`Message posted, but email failed: ${state.notify.error}`);
+      toast.error(`Message posted, but notify failed: ${state.notify.error}`);
     } else if (state.ok && state.notify?.status === "not_attempted") {
-      toast.success(`Message posted. Email was not sent: ${state.notify.reason}`);
+      toast.success(`Message posted. Email/text was not sent: ${state.notify.reason}`);
     }
   }, [state]);
 
@@ -171,14 +173,15 @@ export function CustomerChat({
             </div>
           </>
         ) : (
-          // Customer messages ask first whether to also email the customer.
+          // Customer messages ask first whether to also email/text the customer.
           <SendToClient
             clientName={customerName}
             email={customerEmail}
+            phone={customerPhone}
             title="Send this message to the customer?"
-            description="It'll show in their project portal. Emailing also sends them a nudge with your message."
-            sendLabel="Post & email"
-            skipLabel="Post only, no email"
+            description="It'll show in their project portal. Messaging also emails and/or texts them a nudge."
+            sendLabel="Post & send"
+            skipLabel="Post only, no message"
             disabled={pending}
             className="w-full bg-blue-600 text-white hover:bg-blue-700"
           >

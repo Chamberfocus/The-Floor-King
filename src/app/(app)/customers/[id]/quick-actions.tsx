@@ -69,6 +69,9 @@ function windowLabel(win: string | null): string | null {
  */
 export function QuickActions({
   customerId,
+  customerName,
+  customerEmail,
+  customerPhone,
   stages,
   currentStageId,
   currentStageName,
@@ -94,6 +97,9 @@ export function QuickActions({
   openOnLoad = null,
 }: {
   customerId: string;
+  customerName?: string | null;
+  customerEmail?: string | null;
+  customerPhone?: string | null;
   stages: { id: string; name: string; outcome?: WorkflowStageOutcome | null }[];
   currentStageId: string | null;
   currentStageName: string | null;
@@ -489,6 +495,9 @@ export function QuickActions({
               </DialogHeader>
               <EstimateScheduler
                 customerId={customerId}
+                customerName={customerName}
+                customerEmail={customerEmail}
+                customerPhone={customerPhone}
                 reps={repOptions}
                 defaultRep={assignedRepId}
                 redirectTo={redirectTo}

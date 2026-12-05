@@ -28,6 +28,7 @@ type ButtonSize = VariantProps<typeof buttonVariants>["size"];
 export function SchedulePush({
   customerName,
   customerEmail,
+  customerPhone,
   assigneeRole,
   title,
   description,
@@ -41,8 +42,9 @@ export function SchedulePush({
   disabled,
 }: {
   customerName?: string | null;
-  /** null = customer has no email (that toggle is disabled). */
+  /** null = customer has no email. Combined with phone to decide if notify is possible. */
   customerEmail?: string | null;
+  customerPhone?: string | null;
   /** e.g. "installer" or "estimator" — labels the second toggle. */
   assigneeRole: string;
   title: string;
@@ -62,8 +64,9 @@ export function SchedulePush({
   const custRef = useRef<HTMLInputElement>(null);
   const assigneeRef = useRef<HTMLInputElement>(null);
 
-  const custKnownNoEmail = customerEmail === null;
   const custAddr = typeof customerEmail === "string" ? customerEmail.trim() : "";
+  const phoneAddr = typeof customerPhone === "string" ? customerPhone.trim() : "";
+  const knownNoContact = customerEmail === null && customerPhone === null;
   const [emailCustomer, setEmailCustomer] = useState(true);
   const [notifyAssignee, setNotifyAssignee] = useState(true);
   const [requestOnly, setRequestOnly] = useState(false);
@@ -93,7 +96,7 @@ export function SchedulePush({
       if (assigneeRef.current) assigneeRef.current.value = "no";
     } else {
       if (custRef.current)
-        custRef.current.value = emailCustomer && !custKnownNoEmail ? "yes" : "no";
+        custRef.current.value = emailCustomer && !knownNoContact ? "yes" : "no";
       if (assigneeRef.current) assigneeRef.current.value = notifyAssignee ? "yes" : "no";
     }
     form?.requestSubmit();
@@ -138,22 +141,22 @@ export function SchedulePush({
 
             <label
               className={`flex items-start gap-2.5 rounded-lg border p-3 text-sm ${
-                custKnownNoEmail ? "opacity-60" : "cursor-pointer"
+                knownNoContact ? "opacity-60" : "cursor-pointer"
               }`}
             >
               <input
                 type="checkbox"
                 className="mt-0.5 size-4 accent-primary"
-                checked={emailCustomer && !custKnownNoEmail}
-                disabled={custKnownNoEmail}
+                checked={emailCustomer && !knownNoContact}
+                disabled={knownNoContact}
                 onChange={(e) => setEmailCustomer(e.target.checked)}
               />
               <span>
-                <span className="font-medium">Email {who}</span>
+                <span className="font-medium">Email &amp; text {who}</span>
                 <span className="block text-xs text-muted-foreground">
-                  {custKnownNoEmail
-                    ? "No email on file — nothing will be sent."
-                    : `Their confirmation with the arrival window${custAddr ? ` → ${custAddr}` : ""}.`}
+                  {knownNoContact
+                    ? "No email or phone on file — nothing will be sent."
+                    : `Their confirmation with the arrival window${custAddr || phoneAddr ? ` → ${[custAddr, phoneAddr].filter(Boolean).join(" · ")}` : ""}.`}
                 </span>
               </span>
             </label>

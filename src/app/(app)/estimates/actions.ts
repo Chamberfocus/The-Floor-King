@@ -35,6 +35,7 @@ import {
   recordEstimateApproval,
 } from "@/lib/data/estimate-approvals";
 import { sendEmail, emailLayout, siteUrl, ownerEmail } from "@/lib/notify";
+import { sendCustomerEmailAndSms } from "@/lib/notify-customer";
 import { describeMessageSend, type MessageSendResult } from "@/lib/message-send";
 import { APPROVE_OPTION_REQUIRED_MESSAGE } from "@/lib/estimate-approve-ui";
 import {
@@ -574,47 +575,44 @@ export async function setEstimateStatus(formData: FormData): Promise<void> {
   if (status === "sent" && !skipClientEmail) {
     const { data: est } = await supabase
       .from("estimates")
-      .select("title, customer:customers(full_name, email)")
+      .select("title, customer:customers(full_name, email, phone)")
       .eq("id", id)
       .maybeSingle();
     const cust = est?.customer as unknown as {
       full_name: string | null;
       email: string | null;
+      phone: string | null;
     } | null;
-    if (cust?.email) {
-      notify = await sendEmail({
-        to: cust.email,
-        subject: "Your estimate from Cleveland Floor King 🎉",
-        html: emailLayout(
-          "Thank you for the opportunity!",
-          `<p>Hi ${cust.full_name?.split(" ")[0] ?? "there"},</p>
+    const portalUrl = `${siteUrl()}/portal/estimates/${id}`;
+    notify = await sendCustomerEmailAndSms({
+      email: cust?.email,
+      phone: cust?.phone,
+      subject: "Your estimate from Cleveland Floor King 🎉",
+      html: emailLayout(
+        "Thank you for the opportunity!",
+        `<p>Hi ${cust?.full_name?.split(" ")[0] ?? "there"},</p>
            <p>Thank you so much for the opportunity to earn your business — we truly appreciate it and would be delighted to bring your floors to life.</p>
            <p>Your estimate${est?.title ? ` &ldquo;${est.title}&rdquo;` : ""} is ready to review. Tap below to view it and approve, decline, or ask to discuss it — whatever works best for you.</p>
            <p>We can't wait to work with you!</p>`,
-          { label: "View & approve your estimate", url: `${siteUrl()}/portal/estimates/${id}` },
-          { preheader: "Thank you for the opportunity — your estimate is ready to review." },
-        ),
-        tags: [
-          { name: "category", value: "estimate" },
-          { name: "estimate_id", value: id },
-        ],
-      });
-      if (notify.status === "failed") {
-        const sep = destEarly.includes("?") ? "&" : "?";
-        redirect(
-          `${destEarly}${sep}notify=${notify.status}&notify_detail=${encodeURIComponent(describeMessageSend(notify))}`,
-        );
-      }
-    } else {
-      notify = {
-        status: "not_attempted",
-        reason: "No email address on file.",
-      };
+        { label: "View & approve your estimate", url: portalUrl },
+        { preheader: "Thank you for the opportunity — your estimate is ready to review." },
+      ),
+      sms: `Cleveland Floor King: your estimate is ready to review. ${portalUrl}`,
+      tags: [
+        { name: "category", value: "estimate" },
+        { name: "estimate_id", value: id },
+      ],
+    });
+    if (notify.status === "failed") {
+      const sep = destEarly.includes("?") ? "&" : "?";
+      redirect(
+        `${destEarly}${sep}notify=${notify.status}&notify_detail=${encodeURIComponent(describeMessageSend(notify))}`,
+      );
     }
   } else if (status === "sent" && skipClientEmail) {
     notify = {
       status: "not_attempted",
-      reason: "Marked sent without emailing the customer.",
+      reason: "Marked sent without messaging the customer.",
     };
   }
 
@@ -1516,7 +1514,7 @@ export async function sendEstimateById(
   const { data: est } = await supabase
     .from("estimates")
     .select(
-      "title, customer_id, customer:customers(full_name, email, assigned_to, workflow_owner_id)",
+      "title, customer_id, customer:customers(full_name, email, phone, assigned_to, workflow_owner_id)",
     )
     .eq("id", id)
     .maybeSingle();
@@ -1524,33 +1522,36 @@ export async function sendEstimateById(
   const cust = est?.customer as unknown as {
     full_name: string | null;
     email: string | null;
+    phone: string | null;
     assigned_to?: string | null;
     workflow_owner_id?: string | null;
   } | null;
 
   let notify: MessageSendResult = {
     status: "not_attempted",
-    reason: notifyClient ? "No email address on file." : "Marked sent without emailing.",
+    reason: notifyClient
+      ? "No email or phone on file."
+      : "Marked sent without messaging.",
   };
 
-  // Email first. A failed or missing send must not mark the estimate sent.
-  // Mark sent (notifyClient false) records delivery outside the CRM and does not email.
+  // Message first. A failed or missing send must not mark the estimate sent.
+  // Mark sent (notifyClient false) records delivery outside the CRM and does not message.
   if (notifyClient) {
-    if (!cust?.email) {
-      return { notify };
-    }
-    notify = await sendEmail({
-      to: cust.email,
+    const portalUrl = `${siteUrl()}/portal/estimates/${id}`;
+    notify = await sendCustomerEmailAndSms({
+      email: cust?.email,
+      phone: cust?.phone,
       subject: "Your estimate from Cleveland Floor King 🎉",
       html: emailLayout(
         "Thank you for the opportunity!",
-        `<p>Hi ${cust.full_name?.split(" ")[0] ?? "there"},</p>
+        `<p>Hi ${cust?.full_name?.split(" ")[0] ?? "there"},</p>
          <p>Thank you so much for the opportunity to earn your business — we truly appreciate it and would be delighted to bring your floors to life.</p>
          <p>Your estimate${est?.title ? ` &ldquo;${est.title}&rdquo;` : ""} is ready to review. Tap below to view it and approve, decline, or request changes — whatever works best for you.</p>
          <p>We can't wait to work with you!</p>`,
-        { label: "View & approve your estimate", url: `${siteUrl()}/portal/estimates/${id}` },
+        { label: "View & approve your estimate", url: portalUrl },
         { preheader: "Thank you for the opportunity — your estimate is ready to review." },
       ),
+      sms: `Cleveland Floor King: your estimate is ready to review. ${portalUrl}`,
       tags: [
         { name: "category", value: "estimate" },
         { name: "estimate_id", value: id },

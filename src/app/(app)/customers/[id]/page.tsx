@@ -1272,9 +1272,13 @@ export default async function CustomerPage({
                   customerId={customer.id}
                   customerName={customer.full_name}
                   customerEmail={customer.email}
+                  customerPhone={customer.phone}
                 />
                 <QuickActions
                   customerId={customer.id}
+                  customerName={customer.full_name}
+                  customerEmail={customer.email}
+                  customerPhone={customer.phone}
                   stages={stages.map((s) => ({ id: s.id, name: s.name, outcome: s.outcome ?? null }))}
                   currentStageId={currentStage?.id ?? null}
                   currentStageName={currentStage?.name ?? null}
@@ -1869,6 +1873,7 @@ export default async function CustomerPage({
               customerId={customer.id}
               customerName={customer.full_name}
               customerEmail={customer.email}
+              customerPhone={customer.phone}
               messages={messages}
               canMarkOfficeOnly={["admin", "office", "sales_manager", "salesman", "scheduler"].includes(profile.role)}
             />
