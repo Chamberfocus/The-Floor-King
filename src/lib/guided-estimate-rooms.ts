@@ -257,6 +257,55 @@ export function planCutGroups<
   return { groups, same, product };
 }
 
+/** Room name that must land on the estimate line. Empty names stay empty. */
+export function roomLabelForCutGroup(g: { area?: string | null }): string | null {
+  const name = (g.area ?? "").trim();
+  return name || null;
+}
+
+/**
+ * Same SKU still gets one builder line per measured room.
+ * "I'll fix prices in the builder" groups by line.room — collapsing rooms
+ * onto one job-level line is what made those rooms disappear.
+ */
+export function cutGroupEmitPlan<
+  P,
+  G extends { area?: string | null; product: P | null },
+>(args: {
+  same: boolean;
+  jobProduct: P | null;
+  groups: G[];
+}): Array<{ product: P | null; room: string | null }> {
+  return args.groups.map((g) => ({
+    product: args.same ? args.jobProduct : g.product,
+    room: roomLabelForCutGroup(g),
+  }));
+}
+
+/**
+ * Recover a builder room when Guided Estimate saved cuts labeled with one
+ * room but left line.room empty (the old same-carpet collapse).
+ * Several different labels stay empty — the caller must emit per room instead.
+ */
+export function inferLineRoom(
+  lineRoom: string | null | undefined,
+  measurementLabels: Array<string | null | undefined> = [],
+): string {
+  const existing = (lineRoom ?? "").trim();
+  if (existing) return existing;
+  const names: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of measurementLabels) {
+    const name = (raw ?? "").trim();
+    if (!name) continue;
+    const key = name.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    names.push(name);
+  }
+  return names.length === 1 ? names[0] : "";
+}
+
 export function cutGroupsEqual<P extends { productId?: string; label?: string; sellPrice?: string }>(
   a: AlignableCutGroup<P>[],
   b: AlignableCutGroup<P>[],

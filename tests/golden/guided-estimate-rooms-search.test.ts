@@ -12,7 +12,9 @@ import {
 import {
   alignCutGroupsToMeasuredRooms,
   cutGroupAsksForRoomName,
+  cutGroupEmitPlan,
   formatMeasuredRoomReference,
+  inferLineRoom,
   planCutGroups,
   selectRoomsForRollCuts,
   type AlignableCutGroup,
@@ -133,6 +135,32 @@ describe("guided estimate rooms flow into carpet cuts", () => {
       "Hallway",
     ]);
     expect(new Set(planned.groups.map((g) => g.product?.productId))).toEqual(new Set(["saga"]));
+  });
+
+  it("emits one estimate line per measured room even when the carpet is the same", () => {
+    const rooms = [living, bedroom, hallway].map((r) => ({ ...r, product: saga }));
+    const planned = planCutGroups({
+      rooms,
+      groups: [blankGroup()],
+      same: true,
+      product: saga,
+      createGroup,
+    });
+    const emit = cutGroupEmitPlan({
+      same: true,
+      jobProduct: saga,
+      groups: planned.groups,
+    });
+    expect(emit.map((e) => e.room)).toEqual(["Living Room", "Bedroom", "Hallway"]);
+    expect(emit.every((e) => e.product?.productId === "saga")).toBe(true);
+    expect(emit.some((e) => e.room == null)).toBe(false);
+  });
+
+  it("recovers a collapsed same-carpet line when every cut is one room", () => {
+    expect(inferLineRoom(null, ["Living Room", "Living Room"])).toBe("Living Room");
+    expect(inferLineRoom("", ["Bedroom"])).toBe("Bedroom");
+    expect(inferLineRoom(null, ["Living Room", "Bedroom"])).toBe("");
+    expect(inferLineRoom("Kitchen", ["Living Room"])).toBe("Kitchen");
   });
 
   it("uses the existing rooms when each area has its own carpet", () => {

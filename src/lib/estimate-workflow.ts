@@ -19,6 +19,17 @@ export function listAreas(rooms: string[], pending: string[] = []): string[] {
   return out;
 }
 
+/** Rooms a line carries: its room field plus labeled measurements / cuts. */
+export function roomsOnEstimateLine(line: {
+  room?: string | null;
+  measurements?: Array<{ label?: string | null }> | null;
+}): string[] {
+  return listAreas([
+    line.room ?? "",
+    ...(line.measurements ?? []).map((m) => m.label ?? ""),
+  ]);
+}
+
 export function groupIndexedByRoom<T extends { line: RoomLine }>(
   rows: T[],
 ): { name: string; rows: T[] }[] {

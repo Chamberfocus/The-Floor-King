@@ -3142,7 +3142,7 @@ describe("SQL show_if + overlay + phase sort (no live database)", () => {
 
     const q = readFileSync(join(root, "src/app/(app)/estimates/questionnaire.tsx"), "utf8");
     expect(q).toMatch(/rollGoodsTbdLine/);
-    expect(q).toMatch(/tbdRoll/);
+    expect(q).toMatch(/rollGoodsTbdLine\(p, rm\.name \|\| null, rm\.sqft\)/);
     expect(q).toMatch(/sqft: null/);
     const ai = readFileSync(join(root, "src/app/(app)/estimates/ai-actions.ts"), "utf8");
     expect(ai).toMatch(/rollGoodsOrderTbdDescription/);
@@ -11145,7 +11145,7 @@ describe("SQL show_if + overlay + phase sort (no live database)", () => {
     const q = readFileSync(join(root, "src/app/(app)/estimates/questionnaire.tsx"), "utf8");
     expect(q).toMatch(/boxedCartonAreaTakeoffAllowed/);
     expect(q).toMatch(/boxedCartonCoverageTbdDescription/);
-    expect(q).toMatch(/tbdBoxed/);
+    expect(q).toMatch(/room: rm\.name \|\| null/);
     expect(q).toMatch(/sqftPerBox: spb > 0 \? spb : null/);
     expect(q).toMatch(/not How many boxes from leftover taped sq ft/);
     expect(q).toMatch(/do not invent a box size/);

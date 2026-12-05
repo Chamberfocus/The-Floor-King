@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { getEstimate, listLineSuggestions } from "@/lib/data/estimates";
 import { listAddonCatalog } from "@/lib/data/addon-defaults";
 import { getCustomer } from "@/lib/data/customers";
+import { listCustomerAreas } from "@/lib/data/customer-areas";
 import { getOrgSettings } from "@/lib/data/org";
 import { getBusinessSettings } from "@/lib/data/business-settings";
 import { createClient } from "@/lib/supabase/server";
@@ -37,7 +38,7 @@ export default async function EditEstimatePage({
   const svcId =
     (estimate as { service_address_id?: string | null }).service_address_id ?? null;
   const supabase = await createClient();
-  const [customer, org, biz, suggestions, addonCatalog, sp, builderDraft, productResult, addressResult] =
+  const [customer, org, biz, suggestions, addonCatalog, sp, builderDraft, productResult, addressResult, customerAreas] =
     await Promise.all([
       getCustomer(estimate.customer_id),
       getOrgSettings(),
@@ -59,6 +60,7 @@ export default async function EditEstimatePage({
             .eq("id", svcId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
+      listCustomerAreas(estimate.customer_id),
     ]);
   const autoPrint = sp.print === "1";
   const productUnits: Record<string, string> = {};
@@ -113,6 +115,7 @@ export default async function EditEstimatePage({
       productDefaults={productDefaults}
       builderDraft={builderDraft}
       siteAddress={siteAddress}
+      savedAreaNames={customerAreas.map((area) => area.name.trim()).filter(Boolean)}
     />
   );
 }

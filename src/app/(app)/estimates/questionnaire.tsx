@@ -21,9 +21,11 @@ import {
   resolveGuidedProductRates,
 } from "@/lib/guided-estimate-price";
 import {
+  cutGroupEmitPlan,
   cutGroupsEqual,
   formatMeasuredRoomReference,
   planCutGroups,
+  roomLabelForCutGroup,
   selectRoomsForRollCuts,
   type MeasuredCutRoom,
 } from "@/lib/guided-estimate-rooms";
@@ -1480,18 +1482,13 @@ export function Questionnaire({
       if (!a) continue;
       if (q.kind === "floor_map" && a.kind === "floor_map") {
         // Each measured room → its own product, billed in that product's unit.
-        // Install labor is bundled per product (one line carrying its total area),
-        // priced from a per-type install rate (carpet by the yard, hard surface by
-        // the foot) since catalog flooring carries no labor rate of its own.
+        // Install labor stays on that room so Rooms chips transfer into the
+        // builder. Catalog flooring often has no labor rate of its own, so
+        // Settings per-type rates (carpet by the yard, hard surface by the foot)
+        // fill in when the product has none.
         const fcfg = q.config as { install_yd?: number; install_ft?: number };
         const instYd = configuredInstallRate({ billing: "yd", config: fcfg });
         const instFt = configuredInstallRate({ billing: "ft", config: fcfg });
-        const byProd = new Map<
-          string,
-          { p: ProductAns; wantYd: boolean; sqft: number }
-        >();
-        const tbdRoll = new Map<string, { p: ProductAns; sqft: number; rooms: string[] }>();
-        const tbdBoxed = new Map<string, { p: ProductAns; sqft: number; rooms: string[] }>();
         allRooms.forEach((rm, i) => {
           const p = a.byRoom[roomKey(rm.name, i)];
           if (!p || rm.sqft <= 0) return;
@@ -1562,11 +1559,7 @@ export function Questionnaire({
               order_as_roll: isRollGoodCategory(cat) ? false : undefined,
             });
           else if (rollGoodsNeedCuts(rollFam, carpetSystems) && (p.productId || p.label)) {
-            const key = p.productId || p.label;
-            const rec = tbdRoll.get(key) ?? { p, sqft: 0, rooms: [] };
-            rec.sqft += rm.sqft;
-            if (rm.name && !rec.rooms.includes(rm.name)) rec.rooms.push(rm.name);
-            tbdRoll.set(key, rec);
+            out.push(rollGoodsTbdLine(p, rm.name || null, rm.sqft));
           } else if (
             boxedCartonCoverageTbdDescription({
               family: rollFam,
@@ -1577,86 +1570,69 @@ export function Questionnaire({
             }) &&
             (p.productId || p.label)
           ) {
-            // Missing carton coverage stays TBD — do not invent a box size and not How many boxes from leftover taped sq ft.
-            const key = p.productId || p.label;
-            const rec = tbdBoxed.get(key) ?? { p, sqft: 0, rooms: [] };
-            rec.sqft += rm.sqft;
-            if (rm.name && !rec.rooms.includes(rm.name)) rec.rooms.push(rm.name);
-            tbdBoxed.set(key, rec);
+            // Missing carton coverage stays TBD — do not invent a box size.
+            const cat = p.category || "other";
+            const desc = boxedCartonCoverageTbdDescription({
+              family: familyFromCatalogCategory(cat),
+              productUnit: p.unit,
+              label: p.label,
+              carpetInstallSystems: carpetSystems,
+            });
+            if (desc) {
+              const { unit: countUnit } = countUnitForTbd(isAreaUnit(p.unit) ? "" : p.unit);
+              out.push({
+                room: rm.name || null,
+                description: desc,
+                category: cat,
+                measure_unit: "sqft",
+                sqft: null,
+                quantity: null,
+                length_in: null,
+                width_in: null,
+                measurements: null,
+                unit: countUnit,
+                ...materialMoney(p, rateFor(p.materialRate, p.unit, false)),
+                labor_rate: 0,
+                labor_cost: 0,
+                waste_pct: 0,
+                product_id: p.productId || null,
+                manufacturer:
+                  p.source === "order" && p.vendor.trim() ? p.vendor.trim() : p.manufacturer,
+                style: p.style,
+                color: p.color,
+                from_stock: p.source === "stock",
+              });
+            }
           }
-          // Accumulate install labor per distinct product. Labor is measured
-          // work even when roll-goods order quantity is still TBD.
-          if (measuredInstallLaborAllowed(rollFam, cutSf, carpetSystems)) {
-            const key = `${p.productId || p.label}|${p.laborRate}`;
-            const agg = byProd.get(key) ?? { p, wantYd: b.wantYd, sqft: 0 };
-            agg.sqft += rm.sqft;
-            byProd.set(key, agg);
+          // Install labor stays on the room. Same SKU across rooms is still
+          // one labor line per room so builder Rooms chips transfer.
+          if (measuredInstallLaborAllowed(rollFam, cutSf, carpetSystems) && rm.sqft > 0) {
+            const lr = rateFor(p.laborRate, p.unit, b.wantYd) || (b.wantYd ? instYd : instFt);
+            if (lr > 0) {
+              out.push({
+                room: rm.name || null,
+                description: `Installation — ${(p.label || "flooring").toLowerCase()}${rm.name ? ` — ${rm.name}` : ""}`,
+                category: "labor",
+                measure_unit: b.wantYd ? "sqyd" : "sqft",
+                sqft: r2(rm.sqft),
+                quantity: b.wantYd ? Math.ceil(rm.sqft / 9) : Math.ceil(rm.sqft),
+                length_in: null,
+                width_in: null,
+                unit: b.wantYd ? "sq yd" : "sq ft",
+                material_rate: 0,
+                labor_rate: sellLab(lr),
+                material_cost: 0,
+                labor_cost: lr,
+                waste_pct: 0,
+                product_id: null,
+                manufacturer: null,
+                style: null,
+                color: null,
+                from_stock: false,
+              });
+            }
           }
         });
-        for (const { p, sqft, rooms } of tbdRoll.values()) {
-          out.push(rollGoodsTbdLine(p, rooms.length === 1 ? rooms[0] ?? null : null, sqft));
-        }
-        for (const { p, rooms } of tbdBoxed.values()) {
-          const cat = p.category || "other";
-          const desc = boxedCartonCoverageTbdDescription({
-            family: familyFromCatalogCategory(cat),
-            productUnit: p.unit,
-            label: p.label,
-            carpetInstallSystems: carpetSystems,
-          });
-          if (!desc) continue;
-          // Builder carton-coverage TBD is How many / Unit TBD, never taped square feet.
-          const { unit: countUnit } = countUnitForTbd(isAreaUnit(p.unit) ? "" : p.unit);
-          out.push({
-            room: rooms.length === 1 ? rooms[0] ?? null : null,
-            description: desc,
-            category: cat,
-            measure_unit: "sqft",
-            sqft: null,
-            quantity: null,
-            length_in: null,
-            width_in: null,
-            measurements: null,
-            unit: countUnit,
-            ...materialMoney(p, rateFor(p.materialRate, p.unit, false)),
-            labor_rate: 0,
-            labor_cost: 0,
-            waste_pct: 0,
-            product_id: p.productId || null,
-            manufacturer:
-              p.source === "order" && p.vendor.trim() ? p.vendor.trim() : p.manufacturer,
-            style: p.style,
-            color: p.color,
-            from_stock: p.source === "stock",
-          });
-        }
-        for (const { p, wantYd, sqft } of byProd.values()) {
-          // Prefer the product's own labor rate if set, else the per-type
-          // Settings rate. Missing config does not invent $6/yd or $2/ft.
-          const lr = rateFor(p.laborRate, p.unit, wantYd) || (wantYd ? instYd : instFt);
-          if (lr <= 0 || sqft <= 0) continue;
-          out.push({
-            room: null,
-            description: `Installation — ${(p.label || "flooring").toLowerCase()}`,
-            category: "labor",
-            measure_unit: wantYd ? "sqyd" : "sqft",
-            sqft: r2(sqft),
-            quantity: wantYd ? Math.ceil(sqft / 9) : Math.ceil(sqft),
-            length_in: null,
-            width_in: null,
-            unit: wantYd ? "sq yd" : "sq ft",
-            material_rate: 0,
-            labor_rate: sellLab(lr),
-            material_cost: 0,
-            labor_cost: lr,
-            waste_pct: 0,
-            product_id: null,
-            manufacturer: null,
-            style: null,
-            color: null,
-            from_stock: false,
-          });
-        }
       } else if (q.kind === "product" && a.kind === "product") {
         const cat = q.config.category || "other";
         const b = billing({ category: cat, key: q.key });
@@ -1753,7 +1729,6 @@ export function Questionnaire({
         };
         if (a.product) {
           const p = a.product;
-          const boxed = numv(p.sqftPerBox) > 0;
           // Floor-map already itemizes flooring per assigned room. Do not emit
           // a second whole-job (or all-room) line for the same SKU.
           const floorMapOwnsFlooring =
@@ -1766,13 +1741,26 @@ export function Questionnaire({
             families: [fam],
             jobFamilies: flooringCtx.families,
           });
-          // Flooring is itemized PER ROOM (name + sq ft + L×W) so the sizes you
-          // measured show on the estimate & work order. Boxed goods bill as ONE
-          // full-carton line (so the charge = the boxes bought); pad / trim /
-          // other stay bundled to one line, but carry the total sq ft.
+          const landingRoom =
+            landingJob.sqft > 0 &&
+            landingJoinsQuestionCover({
+              key: q.key,
+              kind: q.kind,
+              hardSurfaceFloor: landingOnHardSurface,
+            }) &&
+            !coverRooms.some((rm) => rm.name.trim().toLowerCase() === "landings")
+              ? { name: "Landings", sqft: landingJob.sqft, lenIn: null as number | null, widIn: null as number | null }
+              : null;
+          const roomsForProduct = landingRoom ? [...coverRooms, landingRoom] : coverRooms;
+          // Flooring (including boxed LVP and pad) is itemized PER ROOM so the
+          // rooms you measured show as builder chips. Trim / other stay bundled.
+          // Carton ceil is per room — slightly conservative vs one job-level
+          // box count; rooms transferring is the source of truth.
           const perRoomFloor =
             !floorMapOwnsFlooring &&
-            cat !== "underlayment" && cat !== "trim" && cat !== "other" && coverRooms.length > 0 && !boxed;
+            cat !== "trim" &&
+            cat !== "other" &&
+            coverRooms.length > 0;
           const allowAreaMat =
             (areaDerivedMaterialAllowed(fam, p.unit, carpetSystems) ||
               boxedCartonAreaTakeoffAllowed({
@@ -1788,7 +1776,7 @@ export function Questionnaire({
             // Floor-map loop above already emitted this family's rooms.
           } else if (allowAreaMat) {
             if (perRoomFloor) {
-              for (const rm of coverRooms) {
+              for (const rm of roomsForProduct) {
                 if (rm.sqft > 0) out.push(matLine(p, { room: rm.name || null, sqft: rm.sqft, lenIn: rm.lenIn, widIn: rm.widIn }));
               }
             } else if (coverSf > 0) {
@@ -1802,7 +1790,13 @@ export function Questionnaire({
             rollGoodsNeedCuts(fam, carpetSystems) &&
             (p.productId || p.label)
           ) {
-            out.push(rollGoodsTbdLine(p, null, coverSf > 0 ? coverSf : undefined));
+            if (roomsForProduct.length) {
+              for (const rm of roomsForProduct) {
+                out.push(rollGoodsTbdLine(p, rm.name || null, rm.sqft > 0 ? rm.sqft : undefined));
+              }
+            } else {
+              out.push(rollGoodsTbdLine(p, null, coverSf > 0 ? coverSf : undefined));
+            }
           } else if (!isRollGoodsFamily(fam) && (p.productId || p.label)) {
             // Main count SKU emits How many in that unit — not leftover sq ft and not a 30-yard roll. Empty unit stays TBD.
             // Builder count SKU / qty TBD lines are How many / Unit TBD, never taped square feet.
@@ -1874,28 +1868,32 @@ export function Questionnaire({
                 isRollGoodsFamily(fam) &&
                 rollGoodsNeedCuts(fam, carpetSystems)))
           ) {
-            const laborQty = b.wantYd ? Math.ceil(coverSf / 9) : Math.ceil(coverSf);
-            out.push({
-              room: null,
-              description: `Installation — ${(p.label || cat).toLowerCase()}`,
-              category: "labor",
-              measure_unit: b.measureUnit,
-              sqft: r2(coverSf),
-              quantity: laborQty,
-              length_in: null,
-              width_in: null,
-              unit: b.unitLabel,
-              material_rate: 0,
-              labor_rate: sellLab(lr),
-              material_cost: 0,
-              labor_cost: lr,
-              waste_pct: 0,
-              product_id: null,
-              manufacturer: null,
-              style: null,
-              color: null,
-              from_stock: false,
-            });
+            const laborRooms = roomsForProduct.filter((rm) => rm.sqft > 0);
+            const rooms = laborRooms.length ? laborRooms : [{ name: "", sqft: coverSf }];
+            for (const rm of rooms) {
+              const laborQty = b.wantYd ? Math.ceil(rm.sqft / 9) : Math.ceil(rm.sqft);
+              out.push({
+                room: rm.name || null,
+                description: `Installation — ${(p.label || cat).toLowerCase()}${rm.name ? ` — ${rm.name}` : ""}`,
+                category: "labor",
+                measure_unit: b.measureUnit,
+                sqft: r2(rm.sqft),
+                quantity: laborQty,
+                length_in: null,
+                width_in: null,
+                unit: b.unitLabel,
+                material_rate: 0,
+                labor_rate: sellLab(lr),
+                material_cost: 0,
+                labor_cost: lr,
+                waste_pct: 0,
+                product_id: null,
+                manufacturer: null,
+                style: null,
+                color: null,
+                from_stock: false,
+              });
+            }
           }
         }
         // Additional products for specific areas (e.g. upgraded pad on the
@@ -2056,13 +2054,10 @@ export function Questionnaire({
           }
         }
       } else if (q.kind === "cuts" && a.kind === "cuts") {
-        // Carpet cuts → ONE carpet line carrying its cuts as first-class
-        // MEASUREMENTS (the same shape the builder stores). Each cut is a measured
-        // piece labeled with its area, so the cut list reads straight from the
-        // estimate onto the staging sheet, work order, and PO — and the customer
-        // sees one clean carpet line (total yardage), never the cut sizes.
-        // "Same carpet" → one shared line for the whole job; otherwise one line
-        // per area.
+        // Carpet cuts → one line PER MEASURED ROOM, cuts as first-class
+        // MEASUREMENTS. Same SKU still itemizes by room so builder Rooms chips
+        // transfer; PO consolidates via order_as_roll. The customer presentation
+        // can still lump the same product.
         const sameCarpet = a.same !== false;
         const rollCategory = q.config.category === "vinyl" ? "vinyl" : "carpet";
         const rollLabel = rollCategory === "vinyl" ? "Sheet vinyl" : "Carpet";
@@ -2191,10 +2186,37 @@ export function Questionnaire({
                 });
               }
             };
-            if (sameCarpet) emitModular(a.product, null, questionCoverSf({ kind: q.kind, key: q.key, category: "carpet" }));
+            const modularRooms = roomsAssignedToFamilies({
+              rooms: floorMapAssignments.rooms.length
+                ? floorMapAssignments.rooms
+                : allRooms.map((rm) => ({ room: rm, family: null })),
+              families: ["carpet"],
+              jobFamilies: flooringCtx.families,
+            }).filter((rm) => rm.sqft > 0);
+            const emitModularRooms = (p: ProductAns | null) => {
+              if (modularRooms.length) {
+                for (const rm of modularRooms) emitModular(p, rm.name || null, rm.sqft);
+                return;
+              }
+              emitModular(p, null, questionCoverSf({ kind: q.kind, key: q.key, category: "carpet" }));
+            };
+            if (sameCarpet) emitModularRooms(a.product);
             else {
-              const picked = a.groups.map((g) => g.product).find(Boolean) ?? a.product;
-              emitModular(picked, null, questionCoverSf({ kind: q.kind, key: q.key, category: "carpet" }));
+              let emitted = false;
+              for (const g of a.groups) {
+                const picked = g.product ?? a.product;
+                const name = g.area.trim();
+                const rm = modularRooms.find(
+                  (r) => r.name.trim().toLowerCase() === name.toLowerCase(),
+                );
+                if (picked && rm && rm.sqft > 0) {
+                  emitted = true;
+                  emitModular(picked, name || rm.name || null, rm.sqft);
+                }
+              }
+              if (!emitted) {
+                emitModularRooms(a.groups.map((g) => g.product).find(Boolean) ?? a.product);
+              }
             }
           }
         } else {
@@ -2304,41 +2326,78 @@ export function Questionnaire({
           }
         };
 
-        if (sameCarpet) {
-          // One carpet for the whole job → ONE line, every cut labeled by its area.
-          const pieces = a.groups.flatMap((g) => groupPieces(g, a.product));
-          if (pieces.length) emitCarpet(a.product, pieces, null);
-          else if (
-            !floorMapActive &&
-            a.product &&
-            (a.product.productId || a.product.label)
+        const emitPlan = cutGroupEmitPlan({
+          same: sameCarpet,
+          jobProduct: a.product,
+          groups: a.groups,
+        });
+        let anyPieces = false;
+        for (let i = 0; i < a.groups.length; i++) {
+          const g = a.groups[i];
+          const planned = emitPlan[i];
+          const p = planned?.product ?? (sameCarpet ? a.product : g.product);
+          const roomLabel = planned?.room ?? roomLabelForCutGroup(g);
+          const pieces = groupPieces(g, p);
+          if (pieces.length) {
+            anyPieces = true;
+            emitCarpet(p, pieces, roomLabel);
+          } else if (
+            p &&
+            (p.productId || p.label) &&
+            (!floorMapActive ||
+              rollGoodsHaveCuts(
+                rollCategory,
+                cutsSqftByCategory[rollCategory] ?? 0,
+                carpetSystems,
+              ))
           ) {
-            out.push(rollGoodsTbdLine(a.product, null, rollCoverSf > 0 ? rollCoverSf : undefined));
+            // Floor map skips every roll-goods room once any cut exists.
+            // Empty groups still need a TBD line so those rooms transfer.
+            out.push(rollGoodsTbdLine(p, roomLabel));
           }
-        } else {
-          // Different carpet per area → one line per area (each with its cuts).
-          let anyPieces = false;
-          for (const g of a.groups) {
-            const pieces = groupPieces(g, g.product);
-            if (pieces.length) {
-              anyPieces = true;
-              emitCarpet(g.product, pieces, g.area.trim() || null);
-            } else if (
-              !floorMapActive &&
-              g.product &&
-              (g.product.productId || g.product.label)
-            ) {
-              out.push(rollGoodsTbdLine(g.product, g.area.trim() || null));
-            }
-          }
-          if (!anyPieces && !floorMapActive && rollCoverSf > 0) {
-            const p = a.groups.map((g) => g.product).find(Boolean) ?? a.product;
-            const instYd = configuredInstallRate({
-              billing: "yd",
-              config: q.config,
-              productLabor: p ? rateFor(p.laborRate, p.unit, true) : 0,
-            });
-            if (instYd > 0 && p) {
+        }
+        if (!anyPieces && !floorMapActive && rollCoverSf > 0) {
+          const fallback = sameCarpet
+            ? a.product
+            : (a.groups.map((g) => g.product).find(Boolean) ?? a.product);
+          const instYd = configuredInstallRate({
+            billing: "yd",
+            config: q.config,
+            productLabor: fallback ? rateFor(fallback.laborRate, fallback.unit, true) : 0,
+          });
+          if (instYd > 0 && fallback) {
+            const named = a.groups.filter((g) => g.area.trim());
+            if (named.length) {
+              for (const g of named) {
+                const name = g.area.trim();
+                const rm = allRooms.find(
+                  (r) => r.name.trim().toLowerCase() === name.toLowerCase(),
+                );
+                const sf = rm?.sqft ?? 0;
+                if (!(sf > 0)) continue;
+                out.push({
+                  room: name,
+                  description: `${rollLabel} installation — ${name}`,
+                  category: "labor",
+                  measure_unit: "sqyd",
+                  sqft: r2(sf),
+                  quantity: Math.ceil(sf / 9),
+                  length_in: null,
+                  width_in: null,
+                  unit: "sq yd",
+                  material_rate: 0,
+                  labor_rate: sellLab(instYd),
+                  material_cost: 0,
+                  labor_cost: instYd,
+                  waste_pct: 0,
+                  product_id: null,
+                  manufacturer: null,
+                  style: null,
+                  color: null,
+                  from_stock: false,
+                });
+              }
+            } else {
               out.push({
                 room: null,
                 description: `${rollLabel} installation`,
@@ -2361,42 +2420,6 @@ export function Questionnaire({
                 from_stock: false,
               });
             }
-          }
-        }
-        if (
-          sameCarpet &&
-          !floorMapActive &&
-          rollCoverSf > 0 &&
-          a.groups.flatMap((g) => groupPieces(g, a.product)).length === 0
-        ) {
-          const p = a.product;
-          const instYd = configuredInstallRate({
-            billing: "yd",
-            config: q.config,
-            productLabor: p ? rateFor(p.laborRate, p.unit, true) : 0,
-          });
-          if (instYd > 0) {
-            out.push({
-              room: null,
-              description: `${rollLabel} installation`,
-              category: "labor",
-              measure_unit: "sqyd",
-              sqft: r2(rollCoverSf),
-              quantity: Math.ceil(rollCoverSf / 9),
-              length_in: null,
-              width_in: null,
-              unit: "sq yd",
-              material_rate: 0,
-              labor_rate: sellLab(instYd),
-              material_cost: 0,
-              labor_cost: instYd,
-              waste_pct: 0,
-              product_id: null,
-              manufacturer: null,
-              style: null,
-              color: null,
-              from_stock: false,
-            });
           }
         }
         }
@@ -4143,7 +4166,12 @@ export function Questionnaire({
                   return (
                   <div key={i} className="flex items-center justify-between gap-3 py-1.5">
                     <span className="min-w-0">
-                      <span className="truncate">{l.description}</span>
+                      <span className="truncate">
+                        {l.room &&
+                        !l.description.toLowerCase().includes(l.room.trim().toLowerCase())
+                          ? `${l.room} — ${l.description}`
+                          : l.description}
+                      </span>
                       <span className="ml-2 text-xs text-muted-foreground">
                         {rollOrderTbd
                           ? `${l.sqft ? `measured ${l.sqft} sq ft` : ""} · order: enter cuts`

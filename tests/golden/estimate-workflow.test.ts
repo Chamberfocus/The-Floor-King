@@ -9,6 +9,7 @@ import {
   employeeSaveError,
   areaChips,
   cloneRoomLines,
+  roomsOnEstimateLine,
   EMPTY_AREA_NOT_SAVED,
   groupIndexedByRoom,
   listAreas,
@@ -67,6 +68,27 @@ describe("empty rooms, rename, and duplicate", () => {
     labor_rate: "1.75",
     description: "Carpet",
   };
+
+  it("keeps labeled cuts and saved customer rooms on the Rooms chips", () => {
+    expect(
+      roomsOnEstimateLine({
+        room: "",
+        measurements: [{ label: "Living Room" }, { label: "Bedroom" }, { label: "Living Room" }],
+      }),
+    ).toEqual(["Living Room", "Bedroom"]);
+    expect(
+      areaChips(
+        [
+          ...roomsOnEstimateLine({
+            room: "",
+            measurements: [{ label: "Hall" }],
+          }),
+          "Kitchen",
+        ],
+        [],
+      ).map((chip) => chip.name),
+    ).toEqual(["Hall", "Kitchen"]);
+  });
 
   it("marks a room with no line as pending and drops it once a line uses the name", () => {
     expect(areaChips(["Kitchen"], ["Hall", "Kitchen"])).toEqual([

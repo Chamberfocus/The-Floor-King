@@ -104,8 +104,10 @@ import {
   releaseSaveFlight,
   renameRoomOnLines,
   roomMatches,
+  roomsOnEstimateLine,
   unsavedPendingAreas,
 } from "@/lib/estimate-workflow";
+import { inferLineRoom } from "@/lib/guided-estimate-rooms";
 import { saveProductRate, createProductInline } from "../catalog/actions";
 import { writeScopeDescription } from "./ai-actions";
 import { ProductPicker, type CustomProductInput } from "./product-picker";
@@ -521,6 +523,7 @@ export function EstimateBuilder({
   productDefaults = {},
   builderDraft = null,
   siteAddress = "",
+  savedAreaNames = [],
 }: {
   estimate: Estimate;
   customerName: string;
@@ -559,6 +562,8 @@ export function EstimateBuilder({
       sqft_per_box?: number | string | null;
     }
   >;
+  /** Measured rooms already saved on the customer (Guided Estimate areas). */
+  savedAreaNames?: string[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -674,6 +679,10 @@ export function EstimateBuilder({
         lines: (o.lines ?? []).map((l, li) => ({
           ...l,
           key: newKey(),
+          room: inferLineRoom(
+            l.room,
+            (l.measurements ?? []).map((m) => m.label),
+          ),
           id:
             (typeof l.id === "string" && l.id.trim() ? l.id : undefined) ??
             estimate.options?.[oi]?.line_items?.[li]?.id,
@@ -755,7 +764,10 @@ export function EstimateBuilder({
         return {
         key: newKey(),
         id: l.id,
-        room: l.room ?? "",
+        room: inferLineRoom(
+          l.room,
+          measurements.map((m) => m.label),
+        ),
         description: desc,
         note: l.note ?? "",
         line_type: l.line_type,
@@ -1042,7 +1054,7 @@ export function EstimateBuilder({
     const option = options[oi];
     if (!option) return;
     const existing = listAreas(
-      option.lines.map((l) => l.room),
+      option.lines.flatMap((l) => roomsOnEstimateLine(l)),
       pendingAreas,
     );
     const copyName = duplicateAreaName(source, existing);
@@ -1064,7 +1076,7 @@ export function EstimateBuilder({
 
   const discardUnsavedRooms = () => {
     const dropped = unsavedPendingAreas(
-      options.flatMap((o) => o.lines.map((l) => l.room)),
+      options.flatMap((o) => o.lines.flatMap((l) => roomsOnEstimateLine(l))),
       pendingAreas,
     );
     if (!dropped.length) return;
@@ -2305,7 +2317,7 @@ export function EstimateBuilder({
         <ArrowLeft className="size-4" /> Back to {customerName}
       </Link>
       {unsavedPendingAreas(
-        options.flatMap((option) => option.lines.map((line) => line.room)),
+        options.flatMap((option) => option.lines.flatMap((line) => roomsOnEstimateLine(line))),
         pendingAreas,
       ).length ? (
         <p className="mb-3 text-xs text-amber-800 dark:text-amber-200">{EMPTY_AREA_NOT_SAVED}</p>
@@ -2677,7 +2689,10 @@ export function EstimateBuilder({
           const isRecommended = option.key === recommendedKey;
           const hasOptional = option.lines.some((l) => l.is_optional);
           const roomChips = areaChips(
-            option.lines.map((l) => l.room),
+            [
+              ...option.lines.flatMap((l) => roomsOnEstimateLine(l)),
+              ...savedAreaNames,
+            ],
             pendingAreas,
           );
           const areaNames = roomChips.map((chip) => chip.name);
@@ -2918,7 +2933,12 @@ export function EstimateBuilder({
                   const secLines = option.lines
                     .map((line, li) => ({ line, li }))
                     .filter(({ line }) => (section === "labor") === isLaborLine(line))
-                    .filter(({ line }) => roomList === "all" || roomMatches(line.room, roomList));
+                    .filter(
+                      ({ line }) =>
+                        roomList === "all" ||
+                        roomMatches(line.room, roomList) ||
+                        roomsOnEstimateLine(line).some((name) => roomMatches(name, roomList)),
+                    );
                   const secSub = secLines.reduce((s, { line }) => s + lineTotal(toCalc(line)), 0);
                   return (
                     <div
