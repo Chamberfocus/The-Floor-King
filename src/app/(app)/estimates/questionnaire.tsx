@@ -72,7 +72,7 @@ import {
   smartLineToCalcLine,
 } from "@/lib/questionnaire-emit";
 import { lineTotal, lineQty, lineOrderQty, hardSurfaceAreaCartonCount } from "@/lib/estimate-calc";
-import { padRollCount } from "@/lib/job-scope";
+import { formatPerRoomPrepNotes, padRollCount } from "@/lib/job-scope";
 import { bagsNeeded, selfLevelPourThicknessIn } from "@/lib/floor-prep";
 import {
   SCHONOX_LEVELERS,
@@ -3790,15 +3790,14 @@ export function Questionnaire({
       }
       // Active flags ride inside salespersonReview.warnings → reviewToJobNotes.
       // Do not concatenate a second "Flags to confirm" block.
-      const roomNotes = areaRooms
-        .map((room) => {
-          const note = room.note?.trim();
-          if (!note) return "";
-          return `${room.name || "Room"}: ${note}`;
-        })
-        .filter(Boolean);
+      const roomPrep = formatPerRoomPrepNotes(areaRooms);
       const takeoffText = reviewToJobNotes(salespersonReview);
-      const jobDesc = [notes.trim(), [...roomNotes, ...drawingSheetNotes].filter(Boolean).join("\n"), takeoffText]
+      const jobDesc = [
+        notes.trim(),
+        roomPrep,
+        drawingSheetNotes.filter(Boolean).join("\n"),
+        takeoffText,
+      ]
         .filter(Boolean)
         .join("\n\n");
       const res = await createSmartEstimate({

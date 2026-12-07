@@ -607,10 +607,12 @@ export function reviewToJobNotes(review: SalespersonReview): string {
     for (const r of s.rows) lines.push(`• ${r.label}: ${r.value}`);
   }
   if (review.notes.length) {
-    lines.push("Conditions:");
+    lines.push("");
+    lines.push("Job conditions:");
     for (const n of review.notes) lines.push(`• ${n}`);
   }
   if (review.warnings.length) {
+    lines.push("");
     lines.push("Warnings:");
     for (const w of review.warnings) lines.push(`• ${w.text}`);
   }

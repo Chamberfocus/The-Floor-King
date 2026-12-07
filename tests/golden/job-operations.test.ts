@@ -135,4 +135,13 @@ describe("job operations sources", () => {
     expect(strip).not.toContain("Next step");
     expect(strip).toContain("Job snapshot");
   });
+
+  it("prints line notes on the installer work order", () => {
+    const wo = readFileSync("src/app/(app)/jobs/[id]/installation-wo.tsx", "utf8");
+    expect(wo).toContain("l.note?.trim()");
+    expect(jobs).toContain("restampJobScopeIfPristine");
+    expect(readFileSync("src/app/(app)/estimates/actions.ts", "utf8")).toContain(
+      "export async function buildWorkOrderFromEstimate",
+    );
+  });
 });

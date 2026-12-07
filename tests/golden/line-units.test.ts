@@ -332,7 +332,7 @@ describe("work-order lineSpec follows the same display unit", () => {
     });
     expect(spec.qtyNum).toBe(0);
     expect(spec.qty).not.toMatch(/sq ft/);
-    expect(spec.qty).toBe("");
+    expect(spec.qty).toBe("Qty TBD");
     expect(spec.cartons).toBe(0);
   });
 });

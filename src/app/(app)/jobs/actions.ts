@@ -67,7 +67,10 @@ const STAGE_INSTALLED = /installed|follow/;
 /** The crew is on site — its own stage, between scheduled and installed. */
 const STAGE_INSTALL_IN_PROGRESS = /in progress|in-progress/;
 import { prepareJobMaterialsFor } from "./material-actions";
-import { seedJobScopeIfEmpty } from "@/lib/data/job-operational-lines";
+import {
+  restampJobScopeIfPristine,
+  seedJobScopeIfEmpty,
+} from "@/lib/data/job-operational-lines";
 import { getBusinessSettings } from "@/lib/data/business-settings";
 import { getJobOpenBalance } from "@/lib/data/invoices";
 import { recomputeInvoiceStatus } from "@/lib/invoice-recompute";
@@ -1169,24 +1172,6 @@ export async function ensureJobForEstimate(
 
     // F7: only create ops jobs from a non-stale approved commercial snapshot.
     // Existing job (idempotent) may still be returned even if estimate later drifts.
-    const { data: existing } = await admin
-      .from("jobs")
-      .select("id")
-      .eq("estimate_id", estimateId)
-      .limit(1)
-      .maybeSingle();
-    if (existing) {
-      await seedJobScopeIfEmpty(admin, existing.id as string);
-      return existing.id as string;
-    }
-
-    if ((est.status as string) !== "approved") return null;
-    if (est.approval_stale === true) return null;
-    if (!est.current_approval_snapshot_id) return null;
-
-    // Idempotent: one job per estimate (covers double-clicks AND a staff click
-    // racing the portal approval). Existing jobs handled above.
-
     let optionId = (est.accepted_option_id as string | null) ?? null;
     if (!optionId) {
       const { data: opt } = await admin
@@ -1198,6 +1183,49 @@ export async function ensureJobForEstimate(
         .maybeSingle();
       optionId = (opt?.id as string) ?? null;
     }
+
+    const { data: existing } = await admin
+      .from("jobs")
+      .select("id")
+      .eq("estimate_id", estimateId)
+      .limit(1)
+      .maybeSingle();
+    if (existing) {
+      const approvedFresh =
+        (est.status as string) === "approved" &&
+        est.approval_stale !== true &&
+        !!est.current_approval_snapshot_id;
+      if (approvedFresh) {
+        const restamp = await restampJobScopeIfPristine(admin, existing.id as string);
+        if (restamp.restamped && optionId) {
+          const { data: optLines } = await admin
+            .from("estimate_line_items")
+            .select("*")
+            .eq("option_id", optionId);
+          const lines = (optLines ?? []) as EstimateLineItem[];
+          await admin
+            .from("jobs")
+            .update({
+              option_id: optionId,
+              estimated_labor_cost: estimatedLaborCostForOption(lines),
+              estimated_material_cost: estimatedMaterialCostForOption(lines),
+            })
+            .eq("id", existing.id);
+        } else if (!restamp.restamped) {
+          await seedJobScopeIfEmpty(admin, existing.id as string);
+        }
+      } else {
+        await seedJobScopeIfEmpty(admin, existing.id as string);
+      }
+      return existing.id as string;
+    }
+
+    if ((est.status as string) !== "approved") return null;
+    if (est.approval_stale === true) return null;
+    if (!est.current_approval_snapshot_id) return null;
+
+    // Idempotent: one job per estimate (covers double-clicks AND a staff click
+    // racing the portal approval). Existing jobs handled above.
 
     // Snapshot the estimate's isolated MATERIAL + LABOR cost onto the job —
     // written ONCE here, at approval (the estimate flow, NOT the costing/bill

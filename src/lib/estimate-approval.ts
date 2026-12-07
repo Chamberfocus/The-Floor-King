@@ -88,6 +88,9 @@ export interface ApprovalSnapshotLine {
   sqft_per_box?: number | null;
   roll_width_ft?: number | null;
   order_as_roll?: boolean;
+  /** Staff-only ops flags copied onto job_line_items at seed. */
+  from_stock?: boolean;
+  is_fill?: boolean;
 }
 
 /** Keys that must never appear on a customer-facing approval payload. */
@@ -96,6 +99,7 @@ export const CUSTOMER_HIDDEN_SNAPSHOT_LINE_KEYS = [
   "labor_cost",
   "margin_pct",
   "from_stock",
+  "is_fill",
   "target_margin",
   "markup",
   "gross_profit",
@@ -376,6 +380,8 @@ export function buildApprovalSnapshotPayload(args: {
         sqft_per_box: l.sqft_per_box ?? null,
         roll_width_ft: l.roll_width_ft ?? null,
         order_as_roll: l.order_as_roll,
+        from_stock: !!l.from_stock,
+        is_fill: !!l.is_fill,
       })),
     },
     tax_rate: Number(estimate.tax_rate) || 0,

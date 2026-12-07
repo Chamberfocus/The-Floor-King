@@ -8,7 +8,7 @@
  * must show PRICE NEEDED, not a $0 price.
  */
 import { PRICE_NEEDED } from "@/lib/catalog-pricing";
-import { lineTotal, type CalcLine } from "@/lib/estimate-calc";
+import { lineTotal, marginPct, type CalcLine } from "@/lib/estimate-calc";
 
 const num = (v: number | string | null | undefined): number => {
   if (v == null || v === "") return 0;
@@ -97,6 +97,26 @@ export function guidedLineSellForSave(line: {
 export function persistGuidedSell(rate: number | null | undefined): number {
   const n = num(rate);
   return n > 0 ? cents(n) : 0;
+}
+
+/**
+ * Gross margin to persist on a guided line so the builder can price by
+ * profit % without rediscovering cost/sell. Null = follow the estimate target.
+ */
+export function guidedLineMarginPct(line: {
+  category?: string | null;
+  material_cost?: number | string | null;
+  material_rate?: number | string | null;
+  labor_cost?: number | string | null;
+  labor_rate?: number | string | null;
+}): number | null {
+  const laborOnly = line.category === "labor";
+  const cost = laborOnly ? num(line.labor_cost) : num(line.material_cost);
+  const sell = laborOnly ? num(line.labor_rate) : num(line.material_rate);
+  if (!(cost > 0) || !(sell > 0)) return null;
+  const m = marginPct(sell, cost);
+  if (!Number.isFinite(m) || m < 0 || m >= 100) return null;
+  return cents(m);
 }
 
 export function materialSellUnresolved(line: {

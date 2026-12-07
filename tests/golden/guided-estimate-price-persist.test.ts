@@ -8,6 +8,7 @@ import { PRICE_NEEDED } from "@/lib/catalog-pricing";
 import { sellMaterialFromTargetMargin } from "@/lib/estimate-pricing";
 import { formatMoney } from "@/lib/format";
 import {
+  guidedLineMarginPct,
   guidedLineSellForSave,
   guidedMaterialPriceLabel,
   guidedTypedCustomerSell,
@@ -145,5 +146,27 @@ describe("entered selling price persists into Builder", () => {
     expect(resolved.material_cost).toBe(COST);
     expect(resolved.sellLocked).toBe(false);
     expect(resolved.unresolved).toBe(false);
+  });
+
+  it("persists the line profit margin from cost and sell", () => {
+    expect(
+      guidedLineMarginPct({
+        material_cost: 6,
+        material_rate: 10,
+      }),
+    ).toBe(40);
+    expect(
+      guidedLineMarginPct({
+        category: "labor",
+        labor_cost: 2,
+        labor_rate: 4,
+      }),
+    ).toBe(50);
+    expect(
+      guidedLineMarginPct({
+        material_cost: 0,
+        material_rate: 10,
+      }),
+    ).toBeNull();
   });
 });

@@ -60,6 +60,14 @@ export function stripRoomFromName(
   return stripped || name;
 }
 
+/** Crew-facing quantity when the line is still TBD (cuts / wrap / cartons). */
+export function workOrderTbdQtyLabel(description?: string | null): string {
+  const d = (description ?? "").toLowerCase();
+  if (/enter cuts|order tbd/.test(d)) return "Cuts TBD";
+  if (/qty tbd|wrap qty tbd|carton tbd/.test(d)) return "Qty TBD";
+  return "";
+}
+
 /** What the crew needs per line: order quantity, carton count, cut size, pad rolls, fill flag. */
 export function lineSpec(l: {
   quantity: number | null;
@@ -106,9 +114,7 @@ export function lineSpec(l: {
   const qty =
     q > 0
       ? `${Math.round(q * 100) / 100} ${unit}`
-      : lineSkipsAreaCartonMath(l)
-        ? ""
-        : "";
+      : workOrderTbdQtyLabel(l.description);
   // Cuts only apply to roll goods (carpet / sheet vinyl). Hard surface is sold
   // by the square foot in cartons and never has a cut size.
   const isRoll = isRollGoodCategory(l.category);
@@ -553,10 +559,29 @@ export interface JobScope {
   freeText: string;
 }
 
+/** Structured per-room notes for the work order (`Per-room prep:` block). */
+export function formatPerRoomPrepNotes(
+  rooms: { name?: string | null; note?: string | null }[],
+): string {
+  const lines = rooms
+    .map((r) => {
+      const note = (r.note ?? "").trim();
+      if (!note) return "";
+      const name = (r.name ?? "").trim() || "Room";
+      return `• ${name} — ${note}`;
+    })
+    .filter(Boolean);
+  if (!lines.length) return "";
+  return ["Per-room prep:", ...lines].join("\n");
+}
+
 /**
  * Pull the structured "Job conditions" and "Per-room prep" blocks out of the job
  * notes (written by the estimate questionnaire) so each can be shown where it
  * belongs — job-wide vs under a specific room. Anything else stays free text.
+ *
+ * Headers are matched anywhere in the notes (guided takeoff writes `Conditions:`
+ * inside one block, not as its own paragraph).
  */
 export function parseNotes(notes: string | null | undefined): {
   conditions: string[];
@@ -565,37 +590,62 @@ export function parseNotes(notes: string | null | undefined): {
 } {
   const conditions: string[] = [];
   const roomPrep = new Map<string, string[]>();
-  const freeBlocks: string[] = [];
+  const freeLines: string[] = [];
   const text = (notes ?? "").replace(/\r\n/g, "\n");
   if (!text.trim()) return { conditions, roomPrep, freeText: "" };
 
-  for (const block of text.split(/\n{2,}/)) {
-    const lines = block.split("\n");
-    const head = (lines[0] ?? "").trim().toLowerCase();
-    if (head === "job conditions:") {
-      for (const ln of lines.slice(1)) {
-        const m = ln.replace(/^[•\-*]\s*/, "").trim();
-        if (m) conditions.push(m);
-      }
-    } else if (head === "per-room prep:") {
-      for (const ln of lines.slice(1)) {
-        const m = ln.replace(/^[•\-*]\s*/, "").trim();
-        const idx = m.indexOf(" — ");
-        if (idx <= 0) continue;
-        const room = m.slice(0, idx).trim();
-        const rest = m.slice(idx + 3).trim();
-        const arr = roomPrep.get(room) ?? [];
-        for (const part of rest.split(";")) {
-          const p = part.trim();
-          if (p) arr.push(p);
-        }
-        roomPrep.set(room, arr);
-      }
-    } else if (block.trim()) {
-      freeBlocks.push(block.trim());
+  const isConditionsHead = (h: string) => /^(job\s+)?conditions:\s*$/i.test(h);
+  const isPrepHead = (h: string) => /^per-room prep:\s*$/i.test(h);
+  const isOtherHead = (h: string) =>
+    /^[A-Za-z].*:\s*$/.test(h) && !isConditionsHead(h) && !isPrepHead(h);
+
+  type Mode = "free" | "conditions" | "prep";
+  let mode: Mode = "free";
+
+  const pushPrep = (raw: string) => {
+    const m = raw.replace(/^[•\-*]\s*/, "").trim();
+    const idx = m.indexOf(" — ");
+    if (idx <= 0) return;
+    const room = m.slice(0, idx).trim();
+    const rest = m.slice(idx + 3).trim();
+    const arr = roomPrep.get(room) ?? [];
+    for (const part of rest.split(";")) {
+      const p = part.trim();
+      if (p) arr.push(p);
     }
+    roomPrep.set(room, arr);
+  };
+
+  for (const raw of text.split("\n")) {
+    const trimmed = raw.trim();
+    if (isConditionsHead(trimmed)) {
+      mode = "conditions";
+      continue;
+    }
+    if (isPrepHead(trimmed)) {
+      mode = "prep";
+      continue;
+    }
+    if (mode !== "free" && isOtherHead(trimmed)) {
+      mode = "free";
+    }
+    if (mode === "conditions") {
+      const m = trimmed.replace(/^[•\-*]\s*/, "").trim();
+      if (m) conditions.push(m);
+      continue;
+    }
+    if (mode === "prep") {
+      if (trimmed) pushPrep(trimmed);
+      continue;
+    }
+    freeLines.push(raw);
   }
-  return { conditions, roomPrep, freeText: freeBlocks.join("\n\n").trim() };
+
+  return {
+    conditions,
+    roomPrep,
+    freeText: freeLines.join("\n").trim(),
+  };
 }
 
 /** One presentation of the job's scope, grouped by room — the single source

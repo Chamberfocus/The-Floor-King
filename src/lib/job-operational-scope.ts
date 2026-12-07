@@ -31,6 +31,23 @@ export function shouldSeedJobScope(existingJobLineCount: number): boolean {
 }
 
 /**
+ * Rebuild job_line_items from a new approval snapshot only when warehouse,
+ * installer billing, and purchasing have not started. Price-fix after guided
+ * estimate must land on the work order; once the job is in motion, leave it.
+ */
+export function jobScopeMayRestamp(args: {
+  stockMovementCount: number;
+  installerBillCount: number;
+  purchaseOrderCount: number;
+  jobStatus: string;
+}): boolean {
+  if (args.stockMovementCount > 0) return false;
+  if (args.installerBillCount > 0) return false;
+  if (args.purchaseOrderCount > 0) return false;
+  return args.jobStatus === "unscheduled" || args.jobStatus === "scheduled";
+}
+
+/**
  * Build insert rows for `job_line_items` from estimate lines.
  * Preserves estimate line UUIDs so stock_movements / PO links that already key
  * off those ids stay coherent for newly seeded jobs.

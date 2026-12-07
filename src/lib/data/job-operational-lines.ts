@@ -10,6 +10,7 @@
  */
 import {
   buildJobLineSeedRows,
+  jobScopeMayRestamp,
   preferSnapshotLinesForSeed,
   resolveOperationalLines,
   shouldSeedJobScope,
@@ -110,6 +111,76 @@ export async function seedJobScopeIfEmpty(
     seeded: true,
     lineCount: rows.length,
     source: preferred.source,
+  };
+}
+
+/**
+ * Replace job_line_items from the current approval snapshot when the job has
+ * not been used in the warehouse, on an installer bill, or on a PO. Guided
+ * price-fix then re-approve must restamp the work order; in-progress jobs stay.
+ */
+export async function restampJobScopeIfPristine(
+  db: ScopeDb,
+  jobId: string,
+): Promise<{ restamped: boolean; reason: string; lineCount: number }> {
+  const { data: job } = await db
+    .from("jobs")
+    .select("id, status, estimate_id")
+    .eq("id", jobId)
+    .maybeSingle();
+  if (!job) return { restamped: false, reason: "missing", lineCount: 0 };
+
+  const [moves, bills, pos] = await Promise.all([
+    db
+      .from("stock_movements")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", jobId),
+    db
+      .from("installer_bills")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", jobId),
+    db
+      .from("purchase_orders")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", jobId),
+  ]);
+
+  if (
+    !jobScopeMayRestamp({
+      stockMovementCount: moves.count ?? 0,
+      installerBillCount: bills.count ?? 0,
+      purchaseOrderCount: pos.count ?? 0,
+      jobStatus: String(job.status ?? ""),
+    })
+  ) {
+    const { count } = await db
+      .from("job_line_items")
+      .select("id", { count: "exact", head: true })
+      .eq("job_id", jobId);
+    return { restamped: false, reason: "in_use", lineCount: count ?? 0 };
+  }
+
+  const estimateId = job.estimate_id as string | null;
+  if (estimateId) {
+    const { data: est } = await db
+      .from("estimates")
+      .select("job_description")
+      .eq("id", estimateId)
+      .maybeSingle();
+    if (est) {
+      await db
+        .from("jobs")
+        .update({ notes: (est.job_description as string | null) || null })
+        .eq("id", jobId);
+    }
+  }
+
+  await db.from("job_line_items").delete().eq("job_id", jobId);
+  const seeded = await seedJobScopeIfEmpty(db, jobId);
+  return {
+    restamped: seeded.seeded,
+    reason: seeded.source ?? "empty",
+    lineCount: seeded.lineCount,
   };
 }
 

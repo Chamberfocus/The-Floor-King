@@ -525,6 +525,77 @@ export async function saveEstimate(
   return { error: null, reapprovalRequired };
 }
 
+/**
+ * Save the priced builder, freeze a staff approval snapshot, and create (or
+ * restamp, when still unused) the installer work order in one step.
+ */
+export async function buildWorkOrderFromEstimate(
+  estimateId: string,
+  input: SaveEstimateInput,
+): Promise<{ error: string | null; jobId?: string }> {
+  const saved = await saveEstimate(estimateId, input);
+  if (saved.error) return { error: saved.error };
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  const { data: est } = await supabase
+    .from("estimates")
+    .select("accepted_option_id, customer_id")
+    .eq("id", estimateId)
+    .maybeSingle();
+  if (!est) return { error: "Estimate not found." };
+
+  let optionId = (est.accepted_option_id as string | null) ?? null;
+  if (!optionId) {
+    const { data: opt } = await supabase
+      .from("estimate_options")
+      .select("id")
+      .eq("estimate_id", estimateId)
+      .order("position", { ascending: true })
+      .limit(1)
+      .maybeSingle();
+    optionId = (opt?.id as string) ?? null;
+  }
+  if (!optionId) {
+    return { error: "Add a priced option before building the work order." };
+  }
+
+  const snap = await recordEstimateApproval({
+    estimateId,
+    acceptedOptionId: optionId,
+    source: "staff",
+    approvedByUserId: user?.id ?? null,
+  });
+  if (!snap.snapshotId) {
+    return {
+      error:
+        snap.error ||
+        "This estimate could not be approved, so the work order was not built.",
+    };
+  }
+
+  if (est.customer_id) {
+    await moveToAutoActionStage(est.customer_id as string, "collect_deposit");
+  }
+
+  const jobId = await ensureJobForEstimate(estimateId, user?.id ?? null);
+  if (!jobId) {
+    return {
+      error:
+        "The work order could not be created. Approve this estimate on the current prices and try again.",
+    };
+  }
+
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath(`/estimates/${estimateId}`);
+  if (est.customer_id) revalidatePath(`/customers/${est.customer_id as string}`);
+  revalidatePath("/jobs");
+  return { error: null, jobId };
+}
+
 /** Move an estimate through its status workflow. */
 export async function setEstimateStatus(formData: FormData): Promise<void> {
   const id = str(formData.get("id"));

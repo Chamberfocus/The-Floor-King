@@ -19,6 +19,7 @@ import {
 } from "@/lib/estimate-calc";
 import {
   buildJobLineSeedRows,
+  jobScopeMayRestamp,
   materialNeedQty,
   resolveOperationalLines,
   shouldSeedJobScope,
@@ -26,7 +27,13 @@ import {
   workOrderMeasuredQty,
 } from "@/lib/job-operational-scope";
 import { laborBillLinesFromScope } from "@/lib/installer-bill";
-import { buildJobScope } from "@/lib/job-scope";
+import {
+  buildJobScope,
+  formatPerRoomPrepNotes,
+  lineSpec,
+  parseNotes,
+  workOrderTbdQtyLabel,
+} from "@/lib/job-scope";
 import type { EstimateLineItem } from "@/lib/types";
 
 const area500w10: CalcLine = {
@@ -358,5 +365,79 @@ describe("Mixed stock + purchased — sourcing is per-line on operational rows",
     expect(scope[1].from_stock).toBe(false);
     expect(materialNeedQty(scope[0])).toBe(550);
     expect(materialNeedQty(scope[1])).toBe(550);
+  });
+});
+
+describe("guided notes land on the work order", () => {
+  it("parses Job conditions and Conditions: from guided takeoff", () => {
+    const notes = [
+      "Guided takeoff:",
+      "Carpet:",
+      "• Living: 40 yd",
+      "",
+      "Job conditions:",
+      "• Stairs — wrap qty TBD",
+      "Per-room prep:",
+      "• Bedroom 1 — move dresser",
+    ].join("\n");
+    const parsed = parseNotes(notes);
+    expect(parsed.conditions).toEqual(["Stairs — wrap qty TBD"]);
+    expect(parsed.roomPrep.get("Bedroom 1")).toEqual(["move dresser"]);
+    expect(parsed.freeText).toContain("Guided takeoff:");
+  });
+
+  it("round-trips per-room prep into boxed room notes", () => {
+    const block = formatPerRoomPrepNotes([
+      { name: "Hall", note: "metal transition" },
+      { name: "Bath", note: "" },
+    ]);
+    expect(block).toBe("Per-room prep:\n• Hall — metal transition");
+    const parsed = parseNotes(block);
+    expect(parsed.roomPrep.get("Hall")).toEqual(["metal transition"]);
+  });
+
+  it("prints Cuts TBD instead of a blank quantity", () => {
+    expect(workOrderTbdQtyLabel("Carpet — order TBD (enter cuts)")).toBe("Cuts TBD");
+    expect(workOrderTbdQtyLabel("Stair wrap qty TBD")).toBe("Qty TBD");
+    const spec = lineSpec({
+      quantity: null,
+      unit: "sq yd",
+      measure_unit: "sqyd",
+      sqft: null,
+      length_in: null,
+      width_in: null,
+      category: "carpet",
+      description: "Carpet — order TBD (enter cuts)",
+    });
+    expect(spec.qty).toBe("Cuts TBD");
+  });
+});
+
+describe("jobScopeMayRestamp — price-fix may rebuild unused jobs only", () => {
+  it("allows restamp before warehouse or installer work starts", () => {
+    expect(
+      jobScopeMayRestamp({
+        stockMovementCount: 0,
+        installerBillCount: 0,
+        purchaseOrderCount: 0,
+        jobStatus: "unscheduled",
+      }),
+    ).toBe(true);
+    expect(
+      jobScopeMayRestamp({
+        stockMovementCount: 1,
+        installerBillCount: 0,
+        purchaseOrderCount: 0,
+        jobStatus: "unscheduled",
+      }),
+    ).toBe(false);
+    expect(
+      jobScopeMayRestamp({
+        stockMovementCount: 0,
+        installerBillCount: 0,
+        purchaseOrderCount: 0,
+        jobStatus: "in_progress",
+      }),
+    ).toBe(false);
   });
 });

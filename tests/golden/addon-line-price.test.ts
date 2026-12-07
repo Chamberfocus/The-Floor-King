@@ -103,6 +103,10 @@ describe("subfloor and add-on prices", () => {
     expect(addAddon).not.toContain("setActiveLine");
     expect(src).toContain("function DirectPriceBar");
     expect(src).toContain("Our cost");
+    expect(src).toContain("Margin %");
+    expect(src).toContain("onMargin={(v) => changeLineMargin");
+    expect(src).toContain("Save &amp; build work order");
+    expect(src).toContain("buildWorkOrderFromEstimate");
     expect(src).toContain(PRICE_NEEDED);
     expect(src).toContain("type our cost or a sell price");
   });
@@ -113,6 +117,7 @@ describe("subfloor and add-on prices", () => {
     expect(card).toContain("<DirectPriceBar");
     expect(card).toContain("showQty={directPrice}");
     expect(card).toContain("changeLineCost");
+    expect(card).toContain("changeLineMargin");
     expect(card).not.toContain("{directPrice ? (");
     expect(card).toContain('Cost {sCost > 0 ? formatMoney(sCost) : "—"}');
   });

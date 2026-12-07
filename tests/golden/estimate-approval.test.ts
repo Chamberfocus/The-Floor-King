@@ -154,6 +154,69 @@ describe("1–2. Approval snapshot payload totals", () => {
     expect(payload.total).toBeCloseTo(expected.total, 10);
     expect(payload.option.lines[0].line_total).toBeCloseTo(lineTotal(line), 10);
     expect(payload.accepted_option_id).toBe("opt-1");
+    expect(payload.option.lines[0].from_stock).toBe(false);
+    expect(payload.option.lines[0].is_fill).toBe(false);
+  });
+
+  it("copies from_stock and is_fill onto the staff snapshot for WO seed", () => {
+    const option: EstimateOption = {
+      id: "opt-1",
+      estimate_id: "est-1",
+      name: "Option A",
+      position: 0,
+      notes: null,
+      created_at: "",
+    };
+    const line: EstimateLineItem = {
+      id: "l1",
+      option_id: "opt-1",
+      position: 0,
+      room: "Bedroom 1",
+      description: "Carpet fill",
+      note: "Seam at closet",
+      line_type: "mat_labor",
+      sqft: 20,
+      length_in: null,
+      width_in: null,
+      measure_unit: "sqyd",
+      material_rate: 18,
+      labor_rate: 0,
+      installed_rate: null,
+      flat_amount: null,
+      waste_pct: 0,
+      product_id: null,
+      manufacturer: null,
+      style: null,
+      color: null,
+      item_no: null,
+      material_cost: 10,
+      labor_cost: null,
+      quantity: null,
+      unit: "sq yd",
+      category: "carpet",
+      from_stock: true,
+      is_fill: true,
+    };
+    const payload = buildApprovalSnapshotPayload({
+      estimate: {
+        id: "est-1",
+        customer_id: "cust-1",
+        title: "Bedrooms",
+        presentation: "detailed",
+        show_project_details: true,
+        job_description: "Install",
+        notes: null,
+        tax_rate: 0,
+        discount_kind: "amount",
+        discount_value: 0,
+      },
+      option,
+      lines: [line],
+    });
+    expect(payload.option.lines[0].from_stock).toBe(true);
+    expect(payload.option.lines[0].is_fill).toBe(true);
+    expect(payload.option.lines[0].note).toBe("Seam at closet");
+    expect(payload.option.lines[0].room).toBe("Bedroom 1");
   });
 });
 

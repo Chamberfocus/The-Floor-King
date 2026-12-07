@@ -8,6 +8,7 @@ import { leadEstimateBlock } from "@/lib/lead-acceptance-guard";
 import type { LineMeasurement, ProductCategory } from "@/lib/types";
 import { lineDisplayUnit, lineSkipsAreaCartonMath } from "@/lib/units";
 import { employeeDbError } from "@/lib/employee-error";
+import { guidedLineMarginPct } from "@/lib/guided-estimate-price";
 
 /** Clear a saved flooring-type default. */
 export async function deleteRoomDefault(category: string): Promise<void> {
@@ -226,6 +227,7 @@ export async function createSmartEstimate(
     labor_rate: Number(l.labor_rate) || 0,
     material_cost: Number(l.material_cost) || 0,
     labor_cost: Number(l.labor_cost) || 0,
+    margin_pct: guidedLineMarginPct(l),
     waste_pct: Number(l.waste_pct) || 0,
     product_id: l.product_id || null,
     manufacturer: l.manufacturer || null,
@@ -253,6 +255,10 @@ export async function createSmartEstimate(
   if (lineErr) {
     // Fallback for before the measurements column (0128) is run.
     const legacy = rows.map(({ measurements: _m, ...rest }) => rest);
+    ({ error: lineErr } = await supabase.from("estimate_line_items").insert(legacy));
+  }
+  if (lineErr) {
+    const legacy = rows.map(({ measurements: _m, margin_pct: _p, ...rest }) => rest);
     ({ error: lineErr } = await supabase.from("estimate_line_items").insert(legacy));
   }
   if (lineErr) return { error: lineErr.message };

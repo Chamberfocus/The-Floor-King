@@ -70,6 +70,9 @@ function ScopeLine({ l, showPrices }: { l: EstimateLineItem; showPrices: boolean
             Fill
           </span>
         ) : null}
+        {l.note?.trim() ? (
+          <div className="text-[12px] text-gray-700">{l.note.trim()}</div>
+        ) : null}
       </td>
       {/* Amount to install — the column the crew scans down. Bold, high-contrast. */}
       <td className="whitespace-nowrap py-1 pl-2 text-right align-top">

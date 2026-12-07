@@ -4,7 +4,7 @@ import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Plus, Copy, Trash2, ArrowLeft, Save, Eye, Send, Sparkles, Printer, ChevronRight, Star, Layers } from "lucide-react";
+import { Plus, Copy, Trash2, ArrowLeft, Save, Eye, Send, Sparkles, Printer, ChevronRight, Star, Layers, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -90,7 +90,7 @@ import {
   salespersonTakeoffDisplayRows,
   orderWastePhrase,
 } from "@/lib/flooring-knowledge";
-import { saveEstimate, saveEstimateBuilderDraft, clearEstimateBuilderDraft, sendEstimateById } from "./actions";
+import { saveEstimate, saveEstimateBuilderDraft, clearEstimateBuilderDraft, sendEstimateById, buildWorkOrderFromEstimate } from "./actions";
 import {
   areaChips,
   claimSaveFlight,
@@ -387,6 +387,7 @@ function LabeledNumber({
   onChange,
   width = "w-24",
   prefix,
+  placeholder,
   dense = false,
 }: {
   label: string;
@@ -394,6 +395,7 @@ function LabeledNumber({
   onChange: (v: string) => void;
   width?: string;
   prefix?: string;
+  placeholder?: string;
   /** One short field for the line row. The name stays available to the field. */
   dense?: boolean;
 }) {
@@ -413,6 +415,7 @@ function LabeledNumber({
           inputMode="decimal"
           aria-label={label}
           value={value}
+          placeholder={placeholder}
           onChange={(e) => onChange(e.target.value)}
           className={cn(dense ? "h-8 rounded-md border border-input bg-transparent px-2 text-sm" : inputSm, width, prefix && "pl-5")}
         />
@@ -426,20 +429,25 @@ function DirectPriceBar({
   line,
   sUnit,
   showQty = true,
+  overallMargin,
   onQuantity,
   onSqft,
   onCost,
   onSell,
+  onMargin,
   dense = false,
 }: {
   line: LineState;
   sUnit: string;
   /** Add-ons edit quantity here. Flooring keeps its own takeoff. */
   showQty?: boolean;
+  /** Estimate target — shown when this line has no override. */
+  overallMargin: string;
   onQuantity: (v: string) => void;
   onSqft: (sqft: string) => void;
   onCost: (v: string) => void;
   onSell: (v: string) => void;
+  onMargin: (v: string) => void;
   /** Sit on the line row. Labels stay on the fields for screen readers. */
   dense?: boolean;
 }) {
@@ -484,6 +492,16 @@ function DirectPriceBar({
         value={priceLabor ? line.labor_cost : line.material_cost}
         onChange={onCost}
       />
+      {line.line_type !== "flat" ? (
+        <LabeledNumber
+          label={dense ? "Margin %" : "Margin %"}
+          width={dense ? "w-16" : "w-20"}
+          dense={dense}
+          value={line.margin_pct}
+          placeholder={overallMargin}
+          onChange={onMargin}
+        />
+      ) : null}
       <LabeledNumber
         label={
           dense
@@ -2131,6 +2149,38 @@ export function EstimateBuilder({
     });
   };
 
+  const saveAndBuildWorkOrder = () => {
+    if (
+      !window.confirm(
+        "Save these prices, approve the estimate, and open the installer work order?",
+      )
+    ) {
+      return;
+    }
+    if (!claimCommit("Saving and building the work order…")) return;
+    discardUnsavedRooms();
+    startTransition(async () => {
+      try {
+        const res = await buildWorkOrderFromEstimate(estimate.id, buildInput());
+        if (res.error) {
+          const text = employeeSaveError(res.error);
+          toast.error(text);
+          finishCommit({ kind: "error", text });
+          return;
+        }
+        await flushDefaultRates();
+        void clearEstimateBuilderDraft(estimate.id);
+        toast.success("Work order built from these prices.");
+        finishCommit({ kind: "saved", text: "Work order built" });
+        if (res.jobId) router.push(`/jobs/${res.jobId}`);
+      } catch {
+        const text = "The work order was not built. Nothing was sent.";
+        toast.error(text);
+        finishCommit({ kind: "error", text });
+      }
+    });
+  };
+
   const [aiBusy, setAiBusy] = useState(false);
   const aiDescribe = async () => {
     const lines = options
@@ -3214,6 +3264,7 @@ export function EstimateBuilder({
                         line={line}
                         sUnit={sUnit}
                         showQty={directPrice}
+                        overallMargin={overallMargin}
                         dense
                         onQuantity={(v) => updateLine(oi, li, { quantity: v })}
                         onSqft={(sqft) => updateLine(oi, li, { sqft, quantity: "" })}
@@ -3221,6 +3272,7 @@ export function EstimateBuilder({
                           changeLineCost(oi, li, priceLabor ? "labor_cost" : "material_cost", v)
                         }
                         onSell={(v) => applyDirectSell(oi, li, line, v)}
+                        onMargin={(v) => changeLineMargin(oi, li, v)}
                       />
                       </div>
 
@@ -4534,6 +4586,14 @@ export function EstimateBuilder({
                   ? "Copy kept. Save writes the estimate."
                   : "Save before sending."}
           </span>
+          <Button
+            type="button"
+            className="min-h-11"
+            disabled={isPending || commitNote?.kind === "saving"}
+            onClick={saveAndBuildWorkOrder}
+          >
+            <ClipboardList className="size-4" /> Save &amp; build work order
+          </Button>
           <Button
             type="button"
             variant="outline"
