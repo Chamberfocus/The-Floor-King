@@ -89,6 +89,7 @@ import {
   builderAreaFallbackLabel,
   salespersonTakeoffDisplayRows,
   orderWastePhrase,
+  stripRollGoodsOrderTbd,
 } from "@/lib/flooring-knowledge";
 import { saveEstimate, saveEstimateBuilderDraft, clearEstimateBuilderDraft, sendEstimateById, buildWorkOrderFromEstimate } from "./actions";
 import {
@@ -107,7 +108,7 @@ import {
   roomsOnEstimateLine,
   unsavedPendingAreas,
 } from "@/lib/estimate-workflow";
-import { inferLineRoom } from "@/lib/guided-estimate-rooms";
+import { inferLineRoom, recoverRollCutFromSavedArea } from "@/lib/guided-estimate-rooms";
 import { saveProductRate, createProductInline } from "../catalog/actions";
 import { writeScopeDescription } from "./ai-actions";
 import { ProductPicker, type CustomProductInput } from "./product-picker";
@@ -342,6 +343,50 @@ function inToIn(total: number | null | undefined): string {
   // re-opening a saved line doesn't silently change its measurement.
   return String(Math.round((total % 12) * 100) / 100);
 }
+
+type SavedMeasuredArea = {
+  name: string;
+  length_in: number | null;
+  width_in: number | null;
+  sqft?: number | null;
+};
+
+/** Room L×W from Guided Estimate becomes the missing carpet cut so the line can bill. */
+function applyRecoveredRoomCut(line: LineState, areas: SavedMeasuredArea[]): LineState {
+  if (!isRollGoodCategory(line.category) || line.category === "labor") return line;
+  const measurements = line.measurements ?? [];
+  const hasCuts =
+    measurements.some(rowHasDims) ||
+    (num(line.len_ft) * 12 + num(line.len_in) > 0 &&
+      num(line.wid_ft) * 12 + num(line.wid_in) > 0);
+  const cut = recoverRollCutFromSavedArea({
+    room: line.room,
+    hasCuts,
+    rollWidthFt: line.roll_width_ft ? num(line.roll_width_ft) : null,
+    areas,
+  });
+  if (!cut) return line;
+  const row: MeasureRow = {
+    ...newMeasureRow(line.room),
+    len_ft: inToFt(cut.length_in),
+    len_in: inToIn(cut.length_in),
+    wid_ft: inToFt(cut.width_in),
+    wid_in: inToIn(cut.width_in),
+  };
+  const piece = rowsSqft([row]);
+  return {
+    ...line,
+    description: stripRollGoodsOrderTbd(line.description) || line.description,
+    measurements: [row],
+    len_ft: inToFt(cut.length_in),
+    len_in: inToIn(cut.length_in),
+    wid_ft: inToFt(cut.width_in),
+    wid_in: inToIn(cut.width_in),
+    sqft: piece > 0 ? String(piece) : line.sqft,
+    roll_width_ft: line.roll_width_ft.trim() ? line.roll_width_ft : String(cut.width_ft),
+    order_as_roll: true,
+  };
+}
 /** Our cost for a line (material × waste + labor), matching lineTotal's qty. */
 function lineOurCost(l: LineState): number {
   // Delegates to the shared cost so the builder can't drift from the estimate,
@@ -542,6 +587,7 @@ export function EstimateBuilder({
   builderDraft = null,
   siteAddress = "",
   savedAreaNames = [],
+  savedAreas = [],
 }: {
   estimate: Estimate;
   customerName: string;
@@ -582,6 +628,8 @@ export function EstimateBuilder({
   >;
   /** Measured rooms already saved on the customer (Guided Estimate areas). */
   savedAreaNames?: string[];
+  /** Room L×W from Guided Estimate — used to recover carpet cuts on TBD lines. */
+  savedAreas?: SavedMeasuredArea[];
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -694,17 +742,22 @@ export function EstimateBuilder({
       return draft.options.map((o, oi) => ({
         ...o,
         key: newKey(),
-        lines: (o.lines ?? []).map((l, li) => ({
-          ...l,
-          key: newKey(),
-          room: inferLineRoom(
-            l.room,
-            (l.measurements ?? []).map((m) => m.label),
+        lines: (o.lines ?? []).map((l, li) =>
+          applyRecoveredRoomCut(
+            {
+              ...l,
+              key: newKey(),
+              room: inferLineRoom(
+                l.room,
+                (l.measurements ?? []).map((m) => m.label),
+              ),
+              id:
+                (typeof l.id === "string" && l.id.trim() ? l.id : undefined) ??
+                estimate.options?.[oi]?.line_items?.[li]?.id,
+            },
+            savedAreas,
           ),
-          id:
-            (typeof l.id === "string" && l.id.trim() ? l.id : undefined) ??
-            estimate.options?.[oi]?.line_items?.[li]?.id,
-        })),
+        ),
       }));
     }
     const initial = (estimate.options ?? []).map((o) => ({
@@ -779,7 +832,7 @@ export function EstimateBuilder({
           synthesizedFromLineDims: !!seedRow && measurements.length === 0,
         });
         const sqftStr = identity ? "" : keptSqft > 0 ? String(keptSqft) : "";
-        return {
+        return applyRecoveredRoomCut({
         key: newKey(),
         id: l.id,
         room: inferLineRoom(
@@ -828,7 +881,7 @@ export function EstimateBuilder({
         prep_key: l.prep_key ?? "",
         save_default: false,
         measurements,
-        };
+        }, savedAreas);
       }),
     }));
     return initial.length

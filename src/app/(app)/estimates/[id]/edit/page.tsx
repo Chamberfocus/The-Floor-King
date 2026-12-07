@@ -116,6 +116,12 @@ export default async function EditEstimatePage({
       builderDraft={builderDraft}
       siteAddress={siteAddress}
       savedAreaNames={customerAreas.map((area) => area.name.trim()).filter(Boolean)}
+      savedAreas={customerAreas.map((area) => ({
+        name: area.name,
+        length_in: area.length_in,
+        width_in: area.width_in,
+        sqft: area.sqft,
+      }))}
     />
   );
 }

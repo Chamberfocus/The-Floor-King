@@ -670,6 +670,14 @@ export function rollGoodsOrderTbdDescription(
   return base;
 }
 
+/** Drop the TBD stamp once a real cut exists so the line can bill. */
+export function stripRollGoodsOrderTbd(description: string): string {
+  return (description ?? "")
+    .replace(/\s*[—–-]\s*order TBD\b[\s\S]*$/i, "")
+    .replace(/\.\s*Measured\s+[\d.]+.+$/i, "")
+    .trim();
+}
+
 export function formatMeasuredLabel(m: MeasuredArea, opts?: { showEquivalentYd?: boolean }): string {
   if (!opts?.showEquivalentYd) return formatSqft(m.sqft);
   return `${formatSqft(m.sqft)} (${formatSqyd(m.sqydEquivalent)} equivalent area — not an order quantity)`;

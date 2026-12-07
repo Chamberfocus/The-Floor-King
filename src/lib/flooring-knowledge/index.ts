@@ -211,6 +211,7 @@ export {
   takeoffConceptRows,
   takeoffUnitKeyLabel,
   rollGoodsOrderTbdDescription,
+  stripRollGoodsOrderTbd,
   accessoryUnitForType,
   trimBillableQty,
   trimReviewPhrase,

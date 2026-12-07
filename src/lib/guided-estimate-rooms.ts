@@ -43,6 +43,95 @@ export function cutHasEnteredSize(cuts: AlignableCut[]): boolean {
   return cuts.some((c) => c.lf.trim() !== "" || c.li.trim() !== "" || c.width.trim() !== "");
 }
 
+/**
+ * First-pass warehouse cut from a measured rectangle. Roll width × the longer
+ * room side — not taped sq ft ÷ 9. Empty L×W cannot invent a piece.
+ */
+export function suggestedCutFromMeasuredRoom(
+  room: { lenIn?: number | null; widIn?: number | null },
+  rollWidthFt?: number | null,
+): {
+  length_in: number;
+  width_in: number;
+  width_ft: number;
+  lf: string;
+  li: string;
+  width: string;
+} | null {
+  const len = Number(room.lenIn) || 0;
+  const wid = Number(room.widIn) || 0;
+  if (!(len > 0) || !(wid > 0)) return null;
+  const minFt = Math.min(len, wid) / 12;
+  let roll = Number(rollWidthFt) || 0;
+  if (!(roll > 0)) {
+    if (minFt <= 12.25) roll = 12;
+    else if (minFt <= 15.25) roll = 15;
+    else roll = 12;
+  }
+  const lengthIn = Math.max(len, wid);
+  const lf = Math.floor(lengthIn / 12 + 1e-9);
+  let li = Math.round(lengthIn - lf * 12);
+  let feet = lf;
+  if (li === 12) {
+    feet += 1;
+    li = 0;
+  }
+  return {
+    length_in: feet * 12 + li,
+    width_in: roll * 12,
+    width_ft: roll,
+    lf: String(feet),
+    li: li ? String(li) : "",
+    width: String(roll),
+  };
+}
+
+export function matchSavedArea<T extends { name?: string | null }>(
+  roomName: string | null | undefined,
+  areas: T[],
+): T | null {
+  const key = (roomName ?? "").trim().toLowerCase();
+  if (!key) return null;
+  return areas.find((a) => (a.name ?? "").trim().toLowerCase() === key) ?? null;
+}
+
+/** 12' (or catalog) strip that covers measured area when L×W was not stored. */
+export function suggestedCutFromMeasuredSqft(
+  sqft: number,
+  rollWidthFt?: number | null,
+): ReturnType<typeof suggestedCutFromMeasuredRoom> | null {
+  const area = Number(sqft);
+  if (!(area > 0)) return null;
+  const roll = Number(rollWidthFt) > 0 ? Number(rollWidthFt) : 12;
+  return suggestedCutFromMeasuredRoom(
+    { lenIn: (area / roll) * 12, widIn: roll * 12 },
+    roll,
+  );
+}
+
+/** Attach a room's L×W as the missing roll cut so Builder can price the line. */
+export function recoverRollCutFromSavedArea(args: {
+  room?: string | null;
+  hasCuts: boolean;
+  rollWidthFt?: number | null;
+  areas: {
+    name?: string | null;
+    length_in?: number | null;
+    width_in?: number | null;
+    sqft?: number | null;
+  }[];
+}): ReturnType<typeof suggestedCutFromMeasuredRoom> | null {
+  if (args.hasCuts) return null;
+  const area = matchSavedArea(args.room, args.areas);
+  if (!area) return null;
+  return (
+    suggestedCutFromMeasuredRoom(
+      { lenIn: area.length_in, widIn: area.width_in },
+      args.rollWidthFt,
+    ) ?? suggestedCutFromMeasuredSqft(Number(area.sqft) || 0, args.rollWidthFt)
+  );
+}
+
 /** A measured room already has a name. The cut step must not ask for it again. */
 export function cutGroupAsksForRoomName(g: {
   sourceRoomId?: string;
@@ -253,8 +342,34 @@ export function planCutGroups<
       product = args.earlierProduct;
     }
   }
-  const groups = alignCutGroupsToMeasuredRooms(args.rooms, args.groups, args.createGroup);
+  const aligned = alignCutGroupsToMeasuredRooms(args.rooms, args.groups, args.createGroup);
+  const groups = prefillEmptyCutsFromMeasuredRooms(aligned, args.rooms);
   return { groups, same, product };
+}
+
+/** Empty cut rows on a measured room get that room's L×W as the first-pass piece. */
+export function prefillEmptyCutsFromMeasuredRooms<P, G extends AlignableCutGroup<P>>(
+  groups: G[],
+  rooms: MeasuredCutRoom<P>[],
+  rollWidthFt?: number | null,
+): G[] {
+  const byId = new Map(rooms.map((r) => [r.id, r]));
+  return groups.map((g) => {
+    if (cutHasEnteredSize(g.cuts)) return g;
+    const room =
+      (g.sourceRoomId ? byId.get(g.sourceRoomId) : undefined) ??
+      rooms.find((r) => normName(r.name) === normName(g.area));
+    if (!room) return g;
+    const productWidth = (room.product as { rollWidthFt?: number | null } | null | undefined)
+      ?.rollWidthFt;
+    const cut = suggestedCutFromMeasuredRoom(room, rollWidthFt ?? productWidth ?? null);
+    if (!cut) return g;
+    const first = g.cuts[0] ?? { id: `${g.id}-cut`, lf: "", li: "", width: "" };
+    return {
+      ...g,
+      cuts: [{ ...first, lf: cut.lf, li: cut.li, width: cut.width }],
+    };
+  });
 }
 
 /** Room name that must land on the estimate line. Empty names stay empty. */

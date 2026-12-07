@@ -16,7 +16,9 @@ import {
   formatMeasuredRoomReference,
   inferLineRoom,
   planCutGroups,
+  recoverRollCutFromSavedArea,
   selectRoomsForRollCuts,
+  suggestedCutFromMeasuredRoom,
   type AlignableCutGroup,
   type MeasuredCutRoom,
 } from "@/lib/guided-estimate-rooms";
@@ -97,6 +99,9 @@ describe("guided estimate rooms flow into carpet cuts", () => {
       "Hallway",
     ]);
     expect(planned.groups.every((g) => !cutGroupAsksForRoomName(g))).toBe(true);
+    expect(planned.groups[0].cuts[0]).toMatchObject({ lf: "14", width: "12" });
+    expect(planned.groups[1].cuts[0]).toMatchObject({ lf: "12", width: "12" });
+    expect(planned.groups[2].cuts[0]).toMatchObject({ lf: "10", width: "12" });
     expect(formatMeasuredRoomReference(living)).toBe("14' × 12' = 168 sq ft");
     expect(formatMeasuredRoomReference(bedroom)).toBe("12' × 11' = 132 sq ft");
     expect(formatMeasuredRoomReference(hallway)).toBe("10' × 3' = 30 sq ft");
@@ -209,6 +214,29 @@ describe("guided estimate rooms flow into carpet cuts", () => {
     ]);
     expect(fromCuts.sqyd).toBe(16);
     expect(fromCuts.sqyd).not.toBe(Math.round((measured / 9) * 100) / 100);
+  });
+
+  it("turns a measured room into a 12-foot first-pass cut, not sq ft ÷ 9", () => {
+    expect(suggestedCutFromMeasuredRoom(living)).toMatchObject({
+      lf: "14",
+      width: "12",
+      length_in: 14 * 12,
+      width_in: 12 * 12,
+    });
+    const recovered = recoverRollCutFromSavedArea({
+      room: "Bedroom 1",
+      hasCuts: false,
+      areas: [{ name: "Bedroom 1", length_in: 12 * 12, width_in: 10 * 12, sqft: 120 }],
+    });
+    expect(recovered?.lf).toBe("12");
+    expect(recovered?.width).toBe("12");
+    expect(
+      recoverRollCutFromSavedArea({
+        room: "Bedroom 1",
+        hasCuts: true,
+        areas: [{ name: "Bedroom 1", length_in: 12 * 12, width_in: 10 * 12 }],
+      }),
+    ).toBeNull();
   });
 
   it("keeps a typed selling price on the room's carpet through builder hydration", () => {
