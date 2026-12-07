@@ -3,12 +3,22 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Printer, Save, ListChecks, Receipt } from "lucide-react";
+import { Save, ListChecks, Receipt } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { EstimateOptionCards } from "@/components/estimate-option-cards";
 import { customerCopyNarrative, customerFacingJobNotes, customerFacingLineNote, customerLineLabel, buildCustomerScope, projectDetailsShown } from "@/lib/customer-scope";
 import { CustomerScopeView } from "@/components/customer-scope-view";
+import {
+  CustomerDocumentShell,
+  CustomerDocHeader,
+  CustomerDocParties,
+  CustomerDocAmountTable,
+  CustomerDocTotals,
+  CustomerDocClose,
+} from "@/components/customer-document";
+import { DocumentActions } from "@/components/document-actions";
+import { customerDocFileName, groupPricedLinesByRoom } from "@/lib/customer-document";
 import { optionTotalsWithDiscount, lineTotal } from "@/lib/estimate-calc";
 import { computeBillRecovery, presentCustomerBill, type BillRecoverySettings } from "@/lib/bill-recovery";
 import { docRef } from "@/lib/format";
@@ -135,12 +145,19 @@ export function AutoPrint() {
   return null;
 }
 
-/** Print / save-as-PDF button (opens the browser print dialog). */
-export function PrintEstimateButton() {
+/** Print and Download PDF as two separate actions. */
+export function PrintEstimateButton({
+  number,
+  customerName,
+}: {
+  number: string;
+  customerName?: string | null;
+}) {
   return (
-    <Button type="button" variant="outline" size="lg" onClick={() => window.print()}>
-      <Printer className="size-4" /> Print / Download PDF
-    </Button>
+    <DocumentActions
+      size="lg"
+      fileName={customerDocFileName("estimate", number, customerName)}
+    />
   );
 }
 
@@ -248,9 +265,8 @@ export function EstimatePrintDoc({
   const itemized = estimate.presentation !== "summary";
   const number = docRef("EST", estimate.id);
 
-  // Body content (customer-facing): the AREAS being done and the customer-facing
-  // job_description. Never internal estimate.notes (cost/margin commentary).
-  const areas = [...new Set(lines.map((l) => (l.room ?? "").trim()).filter(Boolean))];
+  // Body content (customer-facing): the job description. Never internal
+  // estimate.notes (cost/margin commentary).
   const showDetails = projectDetailsShown(estimate.show_project_details);
   const description = customerCopyNarrative(
     showDetails ? customerFacingJobNotes(estimate.job_description) : estimate.job_description,
@@ -341,144 +357,83 @@ export function EstimatePrintDoc({
       : siteAddress.label || siteLine
     : "";
   const showSite = !!siteText && siteText !== custAddr;
-  const website = org.website
-    ? org.website.startsWith("http")
-      ? org.website
-      : `http://www.${org.website.replace(/^www\./, "")}`
-    : "";
   const scope = buildCustomerScope(lines, description);
+  const pricedGroups = groupPricedLinesByRoom(
+    lines.map((l, i) => ({
+      room: l.room,
+      label: customerLineLabel(l),
+      note: customerFacingLineNote(l.note),
+      amount: shownLineAmount(i),
+    })),
+  );
+  const meta = [
+    { label: "Date", value: formatDate(estimate.created_at) },
+    estimate.valid_until
+      ? { label: "Valid until", value: formatDate(estimate.valid_until) }
+      : null,
+  ].filter((row): row is { label: string; value: string } => !!row);
+  const totalRows = [
+    { label: "Subtotal", value: formatMoney(totals.subtotal) },
+    ...(totals.discount > 0
+      ? [{ label: "Discount", value: `−${formatMoney(totals.discount)}` }]
+      : []),
+    { label: taxLabel, value: formatMoney(totals.tax) },
+  ];
 
   return (
-    <div
-      className={cn(
-        "text-black print:block",
-        preview
-          ? "mx-auto max-w-4xl bg-white p-6 shadow-sm ring-1 ring-black/10 sm:p-10"
-          : "hidden",
-      )}
-      style={{ fontFamily: '"Helvetica Neue", Arial, sans-serif' }}
-    >
-      {/* Header — logo left, summary box right */}
-      <div className="flex items-start justify-between gap-6">
-        <div>
-          {org.logo_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={org.logo_url} alt={org.company_name} className="h-24 w-auto max-w-[320px] object-contain" />
-          ) : (
-            <div className="text-3xl font-extrabold tracking-tight">{org.company_name}</div>
-          )}
-        </div>
-        <div className="w-[320px] shrink-0 border border-gray-400 text-[13px]">
-          <div className="flex justify-between px-3 py-1.5">
-            <span className="text-gray-700">ESTIMATE</span>
-            <span className="font-semibold">#{number}</span>
-          </div>
-          <div className="flex justify-between px-3 py-1.5">
-            <span className="text-gray-700">ESTIMATE DATE</span>
-            <span className="font-semibold">{formatDate(estimate.created_at)}</span>
-          </div>
-          <div className="flex justify-between border-t border-gray-400 px-3 py-2">
-            <span className="font-bold">TOTAL</span>
-            <span className="text-[15px] font-bold tabular-nums">{formatMoney(totals.total)}</span>
-          </div>
-        </div>
-      </div>
-
-      {/* Prepared for — the prominent customer block; Contact Us alongside */}
-      {customer ? (
-        <div className="mt-6 flex items-start justify-between gap-10 border-l-4 border-[#b51a00] bg-[#faf6f5] px-4 py-3.5">
-          <div>
-            <div className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#b51a00]">Prepared for</div>
-            <div className="text-2xl font-extrabold leading-tight">{customer.full_name}</div>
-            {custAddr ? <div className="mt-1 text-[15px] text-gray-700">{custAddr}</div> : null}
-            {showSite ? (
-              <div className="mt-2 text-[15px]">
-                <span className="text-[11px] font-bold uppercase tracking-[0.1em] text-[#b51a00]">
-                  Job site
-                </span>
-                <div className="font-semibold text-gray-900">{siteText}</div>
-              </div>
-            ) : null}
-            {custContact ? <div className="mt-2 text-[15px] text-gray-700">{custContact}</div> : null}
-          </div>
-          <div className="shrink-0 text-right text-[13px] text-gray-700">
-            <div className="mb-1.5 border-b border-gray-300 pb-1 text-[11px] font-semibold uppercase tracking-wide text-gray-500">
-              Contact Us
-            </div>
-            {org.address ? <div className="whitespace-pre-line">{org.address}</div> : null}
-            {org.phone ? <div className="mt-2">{org.phone}</div> : null}
-            {org.email ? <div>{org.email}</div> : null}
-          </div>
-        </div>
-      ) : null}
+    <CustomerDocumentShell preview={preview}>
+      <CustomerDocHeader
+        org={org}
+        kind="Estimate"
+        number={number}
+        meta={meta}
+        totalLabel={showComparison ? undefined : "Total"}
+        total={showComparison ? null : totals.total}
+      />
+      <CustomerDocParties
+        leftLabel="Prepared for"
+        name={customer?.full_name}
+        lines={[custAddr, custContact]}
+        jobSite={showSite ? siteText : null}
+        org={org}
+      />
 
       {showComparison ? (
-        <div className="mt-6 border-t pt-5">
-          <div className="mb-4 text-xs font-semibold uppercase tracking-[0.14em] text-gray-500">
+        <div className="mt-6">
+          <div
+            className="mb-3 text-[10px] font-bold uppercase tracking-[0.14em]"
+            style={{ color: "#b51a00" }}
+          >
             Your options — choose the one that fits
           </div>
           {description ? (
-            <p className="mb-4 whitespace-pre-wrap text-[15px] leading-relaxed">{description}</p>
+            <p className="mb-4 whitespace-pre-wrap text-[14px] leading-relaxed">
+              {description}
+            </p>
           ) : null}
           <EstimateOptionCards estimate={estimate} printMode billSettings={billSettings} />
-          <p className="mt-4 text-[13px] leading-relaxed text-gray-600">
-            Each option is a single, all-inclusive price — materials, professional installation, and site
-            preparation as described. Applicable tax included. Approve the option you&apos;d like online, or let
-            us know.
+          <p className="mt-4 text-[13px] leading-relaxed text-neutral-600">
+            Each option is one all-inclusive price — materials, professional
+            installation, and site preparation as described. Applicable tax
+            included. Approve the option you want, or tell us what to change.
           </p>
         </div>
       ) : (
         <>
-          <div className="mt-7 text-[17px] tracking-wide">ESTIMATE</div>
-          <div className="text-xl font-bold">{chosen?.name || "Option #1"}</div>
-
-          {/* The job description, in words, before the line items.
-              This was rendered ONLY inside the multi-option comparison above, so
-              a single-option estimate — which is nearly all of them — printed
-              without it. You'd type "Provide and install Momentum or equivalent
-              throughout the 1st and 2nd floor", and the customer would receive a
-              table of quantities with no sentence explaining the job. */}
-          {description ? (
-            <p className="mt-3 whitespace-pre-wrap text-[15px] leading-relaxed">
+          {options.length > 1 && chosen?.name ? (
+            <div className="mt-6 text-[18px] font-bold">{chosen.name}</div>
+          ) : null}
+          {itemized && description ? (
+            <p className="mt-5 whitespace-pre-wrap text-[14px] leading-relaxed">
               {description}
             </p>
           ) : null}
 
           {itemized ? (
-            <table className="mt-4 w-full border-collapse">
-              <thead>
-                <tr className="bg-[#8a9099] text-[13px] font-semibold text-white">
-                  <th className="px-3 py-1.5 text-left">Materials</th>
-                  <th className="px-3 py-1.5 text-right">qty</th>
-                  <th className="px-3 py-1.5 text-right">unit price</th>
-                  <th className="px-3 py-1.5 text-right">amount</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.map((l, i) => {
-                  const amt = shownLineAmount(i);
-                  if (!(amt > 0)) return null;
-                  const note = customerFacingLineNote(l.note);
-                  return (
-                    <tr key={i} className="border-b border-gray-200 align-top">
-                      <td className="px-3 py-2.5">
-                        <div className="font-semibold">{customerLineLabel(l)}</div>
-                        {l.room ? <div className="mt-0.5 text-[13px] text-gray-500">{l.room}</div> : null}
-                        {note ? (
-                          <div className="mt-1 text-[13px] leading-snug text-gray-600">{note}</div>
-                        ) : null}
-                      </td>
-                      <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-gray-600">1.0</td>
-                      <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-gray-600">{formatMoney(amt)}</td>
-                      <td className="px-3 py-2.5 text-right text-[13px] tabular-nums text-gray-700">{formatMoney(amt)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <CustomerDocAmountTable groups={pricedGroups} />
           ) : (
-            <div className="mt-4">
-              <div className="mb-3 text-base font-semibold">{primaryLabel}</div>
+            <div className="mt-5">
+              <div className="mb-3 text-[16px] font-bold">{primaryLabel}</div>
               <CustomerScopeView
                 scope={scope}
                 variant="full"
@@ -486,68 +441,17 @@ export function EstimatePrintDoc({
               />
             </div>
           )}
-          {itemized ? (
-            <div className="mt-2 text-right text-[13px] text-gray-700">
-              Materials subtotal: {formatMoney(totals.subtotal)}
-            </div>
-          ) : null}
 
-          {/* Itemized still surfaces areas + description below the priced lines. */}
-          {itemized && (areas.length > 0 || description) ? (
-            <div className="mt-4 break-inside-avoid border-t pt-3 text-[13.5px] leading-relaxed text-gray-700">
-              {areas.length ? (
-                <div className="text-[14px]"><span className="font-semibold">Areas:</span> {areas.join(", ")}</div>
-              ) : null}
-              {description ? <div className="mt-2 whitespace-pre-wrap">{description}</div> : null}
-            </div>
-          ) : null}
-
-          {/* Totals */}
-          <div className="ml-auto mt-8 w-[46%] break-inside-avoid">
-            <div className="flex justify-between border-b border-gray-300 py-2 text-[14px]">
-              <span className="text-gray-700">Subtotal</span>
-              <span className="tabular-nums">{formatMoney(totals.subtotal)}</span>
-            </div>
-            {totals.discount > 0 ? (
-              <div className="flex justify-between border-b border-gray-300 py-2 text-[14px]">
-                <span className="text-gray-700">Discount</span>
-                <span className="tabular-nums">−{formatMoney(totals.discount)}</span>
-              </div>
-            ) : null}
-            <div className="flex justify-between border-b border-gray-300 py-2 text-[14px]">
-              <span className="text-gray-700">{taxLabel}</span>
-              <span className="tabular-nums">{formatMoney(totals.tax)}</span>
-            </div>
-            <div className="flex items-baseline justify-between pt-3.5">
-              <span className="text-[22px] font-bold">Total</span>
-              <span className="text-[26px] font-extrabold tabular-nums">{formatMoney(totals.total)}</span>
-            </div>
-          </div>
-
-          {/* Closing notes */}
-          <div className="mt-11 break-inside-avoid text-[13.5px] leading-relaxed text-gray-800">
-            <p>
-              We thank you for the opportunity and appreciate the trust! Please look over the information and let
-              me know if you have any questions at all.
-            </p>
-            <p className="mt-2.5">
-              Please be advised that there is an automatic 3.5% credit card surcharge on all credit card
-              purchases, no exceptions — we encourage you to pay by check or cash.
-            </p>
-            <div className="mt-5">
-              <p className="mb-0.5">Thank you,</p>
-              <p>{preparedBy || org.company_name}</p>
-            </div>
-          </div>
+          <CustomerDocTotals
+            rows={itemized ? totalRows : []}
+            totalLabel="Total"
+            total={totals.total}
+            note="Applicable tax included."
+          />
         </>
       )}
 
-      {/* Footer */}
-      <div className="mt-10 flex items-center justify-between border-t border-gray-300 pt-2 text-xs text-gray-500">
-        <span>{org.company_name}</span>
-        {website ? <span>{website}</span> : <span />}
-        <span>1 of 1</span>
-      </div>
-    </div>
+      <CustomerDocClose org={org} preparedBy={preparedBy} kind="estimate" />
+    </CustomerDocumentShell>
   );
 }

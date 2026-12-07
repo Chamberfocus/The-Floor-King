@@ -4,13 +4,11 @@ import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 /**
- * Opens the browser print dialog (which also does "Save as PDF"). Drop it on any
- * page that renders a `print:block` document so there's always a clear way to
- * print or download it. The page's on-screen UI should be wrapped in
- * `print:hidden` so only the document prints.
+ * Opens the browser print dialog. Download PDF is a separate button
+ * (`DownloadPrintButton`) so print and file-save are not the same action.
  */
 export function PrintButton({
-  label = "Print / Download PDF",
+  label = "Print",
   variant = "outline",
   size = "default",
   className,

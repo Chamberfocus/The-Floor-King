@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { Plus, Trash2, Save, Printer, Sparkles, Bookmark } from "lucide-react";
+import { Plus, Trash2, Save, Printer, Download, Sparkles, Bookmark } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ConfirmButton } from "@/components/ui/confirm-button";
 import { Input } from "@/components/ui/input";
@@ -12,9 +12,11 @@ import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SegmentedField } from "@/components/ui/segmented-field";
 import { cn } from "@/lib/utils";
-import { CustomerScopeView } from "@/components/customer-scope-view";
 import type { CustomerScope } from "@/lib/customer-scope";
 import { formatMoney, docRef } from "@/lib/format";
+import { customerDocFileName } from "@/lib/customer-document";
+import { downloadPrintDoc } from "@/lib/download-print-doc";
+import { InvoicePrintDoc } from "./invoice-print";
 import {
   itemAmount,
   invoiceTotals,
@@ -31,8 +33,6 @@ import {
   type Customer,
   type OrgSettings,
 } from "@/lib/types";
-import { formatDate } from "@/lib/format";
-import { PrintLetterhead, PrintBillTo } from "@/components/print-letterhead";
 import { saveInvoice } from "./actions";
 import { writeScopeDescription } from "@/app/(app)/estimates/ai-actions";
 
@@ -195,6 +195,12 @@ export function InvoiceBuilder({
       });
     });
 
+  const invoiceFileName = customerDocFileName(
+    "invoice",
+    number || docRef("INV", invoice.id),
+    customer?.full_name,
+  );
+
   // Save first so the record matches the printout, then open the print dialog.
   const saveThenPrint = () =>
     startTransition(async () => {
@@ -204,6 +210,22 @@ export function InvoiceBuilder({
         return;
       }
       window.print();
+    });
+
+  const saveThenDownload = () =>
+    startTransition(async () => {
+      const res = await saveInvoice(invoice.id, buildInput());
+      if (res.error) {
+        toast.error(res.error);
+        return;
+      }
+      try {
+        await downloadPrintDoc({ fileName: invoiceFileName });
+      } catch (err) {
+        toast.error(
+          err instanceof Error ? err.message : "Couldn't download the PDF.",
+        );
+      }
     });
 
   return (
@@ -217,7 +239,10 @@ export function InvoiceBuilder({
       presentation={presentation}
       notes={notes}
       terms={terms}
-      items={items}
+      items={items.map((it) => ({
+        description: it.description,
+        amount: itemAmount(it),
+      }))}
       totals={totals}
       scope={scope ?? null}
       narrative={narrative ?? null}
@@ -457,6 +482,14 @@ export function InvoiceBuilder({
           </Button>
           <Button
             type="button"
+            variant="outline"
+            disabled={isPending}
+            onClick={saveThenDownload}
+          >
+            <Download className="size-4" /> Save &amp; download
+          </Button>
+          <Button
+            type="button"
             variant="ghost"
             disabled={isPending}
             onClick={() => save({ stash: true })}
@@ -483,160 +516,5 @@ export function InvoiceBuilder({
       </div>
     </div>
     </>
-  );
-}
-
-/** Clean, print-only invoice document (itemized or lump sum). Save before
- * printing so it reflects the latest edits. */
-function InvoicePrintDoc({
-  org,
-  customer,
-  number,
-  issueDate,
-  dueDate,
-  presentation,
-  notes,
-  terms,
-  items,
-  totals,
-  scope,
-  narrative,
-  preview = false,
-}: {
-  org: OrgSettings;
-  customer: Customer | null;
-  number: string;
-  issueDate: string;
-  dueDate: string;
-  presentation: EstimatePresentation;
-  notes: string;
-  terms: string;
-  items: ItemState[];
-  totals: {
-    subtotal: number;
-    tax: number;
-    total: number;
-    paid: number;
-    credited: number;
-    deposited?: number;
-    writtenOff?: number;
-    balance: number;
-  };
-  scope: CustomerScope | null;
-  narrative: string | null;
-  /** On-screen document preview: show the doc as a white sheet (not print-only). */
-  preview?: boolean;
-}) {
-  // Same rule as the estimate: show the full scope, never a quantity or a unit
-  // price. Scope comes from the linked estimate/job; if the invoice isn't linked,
-  // fall back to the line DESCRIPTIONS only (qty/rate withheld).
-  const fallbackLines = items
-    .map((it) => it.description.trim())
-    .filter(Boolean);
-
-  return (
-    <div
-      className={cn(
-        "text-black print:block",
-        preview
-          ? "mx-auto max-w-4xl bg-white p-6 shadow-sm ring-1 ring-black/10 sm:p-10"
-          : "hidden",
-      )}
-    >
-      <PrintLetterhead
-        org={org}
-        docTitle="INVOICE"
-        meta={
-          <>
-            {number ? <div className="text-sm font-medium">{number}</div> : null}
-            {issueDate ? <div className="text-xs">Issued {formatDate(issueDate)}</div> : null}
-            {dueDate ? <div className="text-xs">Due {formatDate(dueDate)}</div> : null}
-          </>
-        }
-      />
-
-      {customer ? (
-        <PrintBillTo
-          label="Bill to"
-          name={customer.full_name}
-          street={customer.street}
-          city={customer.city}
-          state={customer.state}
-          zip={customer.zip}
-          phone={customer.phone}
-          email={customer.email}
-        />
-      ) : null}
-
-      <div className="mt-2 border-t pt-3">
-        <div className="mb-2 text-[10px] font-semibold uppercase tracking-wide text-gray-500">
-          Work performed
-        </div>
-        {scope ? (
-          <CustomerScopeView
-            scope={scope}
-            variant={presentation === "summary" ? "condensed" : "full"}
-            narrative={narrative}
-          />
-        ) : fallbackLines.length ? (
-          <ul className="list-disc space-y-0.5 pl-5 text-sm">
-            {fallbackLines.map((d, i) => (
-              <li key={i}>{d}</li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm">Complete flooring project as described.</p>
-        )}
-        {notes ? <p className="mt-3 whitespace-pre-wrap text-sm">{notes}</p> : null}
-      </div>
-
-      <div className="ml-auto mt-4 w-64 break-inside-avoid border-t-2 border-gray-800 pt-2 text-sm">
-        <div className="flex justify-between text-base font-bold">
-          <span>Total</span>
-          <span className="tabular-nums">{formatMoney(totals.total)}</span>
-        </div>
-        <div className="text-[10px] text-gray-500">Applicable tax included.</div>
-        {totals.paid > 0 ? (
-          <div className="mt-1 flex justify-between">
-            <span className="text-gray-600">Paid to date</span>
-            <span className="tabular-nums">{formatMoney(totals.paid)}</span>
-          </div>
-        ) : null}
-        {totals.credited > 0 ? (
-          <div className="mt-1 flex justify-between">
-            <span className="text-gray-600">Credits applied</span>
-            <span className="tabular-nums">{formatMoney(totals.credited)}</span>
-          </div>
-        ) : null}
-        {(totals.deposited ?? 0) > 0 ? (
-          <div className="mt-1 flex justify-between">
-            <span className="text-gray-600">Deposits applied</span>
-            <span className="tabular-nums">{formatMoney(totals.deposited ?? 0)}</span>
-          </div>
-        ) : null}
-        {(totals.writtenOff ?? 0) > 0 ? (
-          <div className="mt-1 flex justify-between">
-            <span className="text-gray-600">Write-offs</span>
-            <span className="tabular-nums">{formatMoney(totals.writtenOff ?? 0)}</span>
-          </div>
-        ) : null}
-        <div className="mt-1 flex justify-between border-t pt-1 text-base font-bold">
-          <span>Balance due</span>
-          <span className="tabular-nums">{formatMoney(totals.balance)}</span>
-        </div>
-      </div>
-
-      <div className="mt-6 break-inside-avoid text-xs text-gray-600">
-        <div className="font-semibold uppercase tracking-wide text-gray-500">
-          Payment
-        </div>
-        <p>
-          We accept cash, check, and all major credit cards
-          {org.financing_url ? ", plus financing" : ""}. Please make checks
-          payable to {org.company_name}.
-        </p>
-        {terms ? <p className="mt-2 whitespace-pre-wrap">{terms}</p> : null}
-      </div>
-    </div>
   );
 }

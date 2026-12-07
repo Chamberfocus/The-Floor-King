@@ -64,7 +64,7 @@ import { computeMaterialTakeoff, orderWastePhrase } from "@/lib/flooring-knowled
 import { jobProfit } from "@/lib/job-profit";
 import { computeBillRecovery, presentCustomerBill } from "@/lib/bill-recovery";
 import { parseProjectDetails, projectDetailsShown } from "@/lib/customer-scope";
-import { formatMoney, formatDate, formatDateTime } from "@/lib/format";
+import { formatMoney, formatDate, formatDateTime, docRef } from "@/lib/format";
 import { estimateViewLabel } from "@/lib/estimate-client-response";
 import { cn } from "@/lib/utils";
 import type { EstimateLineItem, EstimateOption, UserRole } from "@/lib/types";
@@ -382,7 +382,10 @@ export default async function EstimatePage({
           >
             <Pencil className="size-4" /> Edit
           </Link>
-          <PrintEstimateButton />
+          <PrintEstimateButton
+            number={docRef("EST", estimate.id)}
+            customerName={customer?.full_name}
+          />
           <CopyEstimate estimateId={estimate.id} />
         </div>
       </div>

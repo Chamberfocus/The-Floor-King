@@ -35,7 +35,7 @@ export default async function PortalLayout({
   return (
     <div className="flex min-h-svh flex-col bg-muted/30">
       <LiveSync />
-      <header className="border-b bg-background">
+      <header className="border-b bg-background print:hidden">
         <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-3 p-4">
           <div className="flex min-w-0 items-center gap-2">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground">
@@ -47,7 +47,7 @@ export default async function PortalLayout({
           <SignOutButton />
         </div>
       </header>
-      <main className="mx-auto w-full max-w-4xl flex-1 p-4 pb-24 md:p-8 md:pb-8">
+      <main className="mx-auto w-full max-w-4xl flex-1 p-4 pb-24 md:p-8 md:pb-8 print:max-w-none print:p-0">
         {children}
       </main>
     </div>

@@ -12,7 +12,12 @@ import { InvoiceStatusBadge } from "@/components/invoice-status-badge";
 import { CustomerScopeView } from "@/components/customer-scope-view";
 import { getInvoice, invoiceDisplayTotals } from "@/lib/data/invoices";
 import { getPortalInvoiceScope, getPortalOrgSettings } from "@/lib/data/portal-commercial";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, docRef } from "@/lib/format";
+import { customerDocFileName } from "@/lib/customer-document";
+import { DocumentActions } from "@/components/document-actions";
+import { InvoicePrintDoc } from "@/app/(app)/invoices/invoice-print";
+import { getCustomer } from "@/lib/data/customers";
+import { itemAmount } from "@/lib/invoice-calc";
 import { PortalPayBox } from "../../portal-pay-box";
 
 export const metadata: Metadata = { title: "Invoice" };
@@ -26,9 +31,10 @@ export default async function PortalInvoicePage({
   const invoice = await getInvoice(id);
   if (!invoice) notFound();
 
-  const [invoiceScope, org] = await Promise.all([
+  const [invoiceScope, org, customer] = await Promise.all([
     getPortalInvoiceScope(invoice),
     getPortalOrgSettings(),
+    getCustomer(invoice.customer_id).catch(() => null),
   ]);
   const totals = invoiceDisplayTotals(invoice);
   const fallbackLines = (invoice.items ?? [])
@@ -37,6 +43,24 @@ export default async function PortalInvoicePage({
 
   return (
     <div>
+      <InvoicePrintDoc
+        org={org}
+        customer={customer}
+        number={invoice.number || docRef("INV", invoice.id)}
+        issueDate={invoice.issue_date ?? ""}
+        dueDate={invoice.due_date ?? ""}
+        presentation={invoice.presentation}
+        notes={invoice.notes ?? ""}
+        terms={invoice.terms ?? ""}
+        items={(invoice.items ?? []).map((it) => ({
+          description: it.description ?? "",
+          amount: itemAmount(it),
+        }))}
+        totals={totals}
+        scope={invoiceScope?.scope ?? null}
+        narrative={invoiceScope?.narrative ?? null}
+      />
+      <div className="print:hidden">
       <Link
         href="/portal/invoices"
         className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -44,11 +68,20 @@ export default async function PortalInvoicePage({
         <ArrowLeft className="size-4" /> Invoices
       </Link>
 
-      <div className="mb-6 flex items-center gap-3">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">
-          {invoice.number || "Invoice"}
-        </h1>
-        <InvoiceStatusBadge status={invoice.status} />
+      <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">
+            {invoice.number || "Invoice"}
+          </h1>
+          <InvoiceStatusBadge status={invoice.status} />
+        </div>
+        <DocumentActions
+          fileName={customerDocFileName(
+            "invoice",
+            invoice.number || docRef("INV", invoice.id),
+            customer?.full_name,
+          )}
+        />
       </div>
 
       <Card className="mb-6">
@@ -134,6 +167,7 @@ export default async function PortalInvoicePage({
           </div>
         </CardContent>
       </Card>
+      </div>
     </div>
   );
 }

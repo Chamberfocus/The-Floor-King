@@ -21,7 +21,9 @@ import { getInvoiceProfit } from "@/lib/data/finance";
 import { requireProfile } from "@/lib/auth";
 import { effectiveInvoiceBalance } from "@/lib/credit-ar";
 import { cn } from "@/lib/utils";
-import { formatDate, formatMoney } from "@/lib/format";
+import { formatDate, formatMoney, docRef } from "@/lib/format";
+import { customerDocFileName } from "@/lib/customer-document";
+import { DocumentActions } from "@/components/document-actions";
 import { PAYMENT_METHOD_LABELS, INVOICE_COMMERCIAL_KIND_LABELS, type PaymentMethod } from "@/lib/types";
 import { InvoiceBuilder } from "../invoice-builder";
 import { AutoPrint } from "@/components/auto-print";
@@ -130,21 +132,31 @@ export default async function InvoicePage({
             {invoice.issue_date ? ` · Issued ${formatDate(invoice.issue_date)}` : ""}
           </p>
         </div>
-        <form action={emailInvoice}>
-          <input type="hidden" name="id" value={invoice.id} />
-          <SendToClient
+        <div className="flex flex-wrap items-center gap-2">
+          <DocumentActions
             size="lg"
-            clientName={customer?.full_name}
-            email={customer?.email}
-            phone={customer?.phone}
-            title="Send this invoice to the customer?"
-            description="Marks the invoice as sent and emails and/or texts them their branded invoice with a link to view it."
-            sendLabel="Send invoice"
-            skipLabel="Mark sent, no message"
-          >
-            <Send className="size-4" /> Send to customer
-          </SendToClient>
-        </form>
+            fileName={customerDocFileName(
+              "invoice",
+              invoice.number || docRef("INV", invoice.id),
+              customer?.full_name,
+            )}
+          />
+          <form action={emailInvoice}>
+            <input type="hidden" name="id" value={invoice.id} />
+            <SendToClient
+              size="lg"
+              clientName={customer?.full_name}
+              email={customer?.email}
+              phone={customer?.phone}
+              title="Send this invoice to the customer?"
+              description="Marks the invoice as sent and emails and/or texts them their branded invoice with a link to view it."
+              sendLabel="Send invoice"
+              skipLabel="Mark sent, no message"
+            >
+              <Send className="size-4" /> Send to customer
+            </SendToClient>
+          </form>
+        </div>
       </div>
 
       <InvoiceBuilder

@@ -25,7 +25,11 @@ import { computeBillRecovery, presentCustomerBill } from "@/lib/bill-recovery";
 import { loadBillSettingsForEstimate } from "@/lib/data/bill-settings";
 import { snapshotItemGroups } from "@/lib/approval-snapshot-view";
 import { legacyApprovalSnapshotUnavailable } from "@/lib/estimate-approval";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, docRef } from "@/lib/format";
+import { customerDocFileName } from "@/lib/customer-document";
+import { DocumentActions } from "@/components/document-actions";
+import { EstimatePrintDoc } from "@/app/(app)/estimates/[id]/estimate-print";
+import { getCustomer } from "@/lib/data/customers";
 import { listInvoicesForCustomer, invoiceDisplayTotals } from "@/lib/data/invoices";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { quoteDepositRoom } from "@/lib/portal-pay";
@@ -172,6 +176,9 @@ export default async function PortalEstimatePage({
   const estimate = await getPortalEstimate(id);
   if (!estimate) notFound();
   const org = await getPortalOrgSettings();
+  const customer = estimate.customer_id
+    ? await getCustomer(estimate.customer_id).catch(() => null)
+    : null;
   const billSettings = await loadBillSettingsForEstimate(id);
   const currentSnap = await getPortalApprovalSnapshot(id);
   const allSnaps = await listPortalApprovalSnapshots(id);
@@ -277,7 +284,14 @@ export default async function PortalEstimatePage({
 
   return (
     <div>
+      <EstimatePrintDoc
+        org={org}
+        customer={customer}
+        estimate={estimate}
+        billSettings={billSettings}
+      />
       <EstimateViewBeacon estimateId={id} />
+      <div className="print:hidden">
       <Link
         href="/portal/estimates"
         className="mb-4 inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
@@ -285,11 +299,22 @@ export default async function PortalEstimatePage({
         <ArrowLeft className="size-4" /> Estimates
       </Link>
 
-      <div className="mb-2 flex items-center gap-3">
-        <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">
-          {estimate.title || "Estimate"}
-        </h1>
-        <EstimateStatusBadge status={estimate.status} />
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-[1.75rem]">
+            {estimate.title || "Estimate"}
+          </h1>
+          <EstimateStatusBadge status={estimate.status} />
+        </div>
+        <div className="flex items-center gap-2">
+          <DocumentActions
+            fileName={customerDocFileName(
+              "estimate",
+              docRef("EST", estimate.id),
+              customer?.full_name,
+            )}
+          />
+        </div>
       </div>
 
       {approvalError ? (
@@ -587,6 +612,7 @@ export default async function PortalEstimatePage({
           {org.freight_disclaimer}
         </p>
       ) : null}
+      </div>
     </div>
   );
 }

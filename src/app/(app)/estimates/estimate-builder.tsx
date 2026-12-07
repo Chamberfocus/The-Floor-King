@@ -4,13 +4,13 @@ import { Fragment, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { toast } from "sonner";
-import { Plus, Copy, Trash2, ArrowLeft, Save, Eye, Send, Sparkles, Printer, ChevronRight, Star, Layers, ClipboardList } from "lucide-react";
+import { Plus, Copy, Trash2, ArrowLeft, Save, Eye, Send, Sparkles, Printer, Download, ChevronRight, Star, Layers, ClipboardList } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
-import { formatMoney } from "@/lib/format";
+import { formatMoney, formatDate, docRef } from "@/lib/format";
 import {
   lineTotal,
   lineQty,
@@ -38,7 +38,20 @@ import {
 import { builderSqftFromGuidedLine, recoverAreaSqftFromQuantity } from "@/lib/questionnaire-emit";
 import { isPresentCommissionOverride } from "@/lib/estimate-commission";
 import { CustomerScopeView } from "@/components/customer-scope-view";
-import { buildCustomerScope, customerCopyNarrative } from "@/lib/customer-scope";
+import {
+  CustomerDocumentShell,
+  CustomerDocHeader,
+  CustomerDocParties,
+  CustomerDocAmountTable,
+  CustomerDocTotals,
+  CustomerDocClose,
+} from "@/components/customer-document";
+import {
+  customerDocFileName,
+  groupPricedLinesByRoom,
+} from "@/lib/customer-document";
+import { downloadPrintDoc } from "@/lib/download-print-doc";
+import { buildCustomerScope, customerCopyNarrative, customerFacingLineNote, customerLineLabel } from "@/lib/customer-scope";
 import { ratesFromTargetMargin, landedMaterialForTarget } from "@/lib/estimate-pricing";
 import { parseCutsFromText, carpetLineIsModularCoverage, carpetInstallSystemsForBoxedRate, padRollCount } from "@/lib/job-scope";
 import {
@@ -2157,6 +2170,48 @@ export function EstimateBuilder({
         window.print();
       } catch {
         const text = "This estimate did not save, so it was not printed from a new save.";
+        toast.error(text);
+        finishCommit({ kind: "error", text });
+      }
+    });
+  };
+
+  const saveThenDownload = () => {
+    if (!claimCommit("Saving before download…")) return;
+    discardUnsavedRooms();
+    startTransition(async () => {
+      try {
+        const res = await saveEstimate(estimate.id, buildInput());
+        if (res.error) {
+          const text = employeeSaveError(res.error);
+          toast.error(text);
+          finishCommit({ kind: "error", text });
+          return;
+        }
+        await flushDefaultRates();
+        void clearEstimateBuilderDraft(estimate.id);
+        if (res.reapprovalRequired) {
+          toast.success(
+            "Saved for reapproval. Previous customer approval kept. Job / POs / invoices unchanged.",
+          );
+        }
+        finishCommit({ kind: "saved", text: "Saved" });
+        try {
+          await downloadPrintDoc({
+            fileName: customerDocFileName(
+              "estimate",
+              docRef("EST", estimate.id),
+              customer?.full_name ?? customerName,
+            ),
+          });
+        } catch (err) {
+          toast.error(
+            err instanceof Error ? err.message : "Couldn't download the PDF.",
+          );
+        }
+      } catch {
+        const text =
+          "This estimate did not save, so the PDF was not downloaded from a new save.";
         toast.error(text);
         finishCommit({ kind: "error", text });
       }
@@ -4613,7 +4668,7 @@ export function EstimateBuilder({
       {/* /Owner build surface */}
 
       {/* Sticky save bar */}
-      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t bg-background/95 p-3 backdrop-blur md:bottom-0 md:pl-64">
+      <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-40 border-t bg-background/95 p-3 backdrop-blur print:hidden md:bottom-0 md:pl-64">
         <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-2 px-1">
           <div className="flex items-baseline gap-2">
             <span className="text-xs text-muted-foreground">Total</span>
@@ -4661,6 +4716,15 @@ export function EstimateBuilder({
             variant="outline"
             className="min-h-11"
             disabled={isPending || commitNote?.kind === "saving"}
+            onClick={saveThenDownload}
+          >
+            <Download className="size-4" /> Save &amp; download
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11"
+            disabled={isPending || commitNote?.kind === "saving"}
             onClick={() => save(true)}
           >
             <Eye className="size-4" /> Save &amp; view
@@ -4697,6 +4761,9 @@ export function EstimateBuilder({
         org={org}
         customer={customer}
         siteAddress={siteAddress}
+        number={docRef("EST", estimate.id)}
+        createdAt={estimate.created_at}
+        validUntil={estimate.valid_until}
         title={title}
         presentation={presentation}
         jobDescription={jobDescription}
@@ -4722,6 +4789,9 @@ function EstimatePrintDoc({
   org,
   customer,
   siteAddress = "",
+  number,
+  createdAt,
+  validUntil,
   title,
   presentation,
   jobDescription,
@@ -4740,6 +4810,9 @@ function EstimatePrintDoc({
   org: OrgSettings;
   customer: Customer | null;
   siteAddress?: string;
+  number: string;
+  createdAt: string;
+  validUntil?: string | null;
   title: string;
   presentation: EstimatePresentation;
   jobDescription: string;
@@ -4777,169 +4850,167 @@ function EstimatePrintDoc({
   const addr = customer
     ? [customer.street, [customer.city, customer.state].filter(Boolean).join(", "), customer.zip]
         .filter(Boolean)
-        .join(" · ")
+        .join(", ")
     : "";
+  const contact = customer
+    ? [customer.phone, customer.email].filter(Boolean).join("  ·  ")
+    : "";
+  const showSite = !!siteAddress && siteAddress !== addr;
+  const narrative = customerCopyNarrative(jobDescription, showProjectDetails);
+  const compare = options.length > 1;
+  const meta = [
+    { label: "Date", value: formatDate(createdAt) },
+    validUntil ? { label: "Valid until", value: formatDate(validUntil) } : null,
+    title ? { label: "Project", value: title } : null,
+  ].filter((row): row is { label: string; value: string } => !!row);
+
+  const firstTotals = (() => {
+    const o = options[0];
+    if (!o || compare) return null;
+    const calcLines = o.lines.map(calc);
+    const flooring = optionTotalsWithDiscount(
+      calcLines,
+      taxRate,
+      discountKind,
+      discountValue,
+    );
+    const recovery = computeBillRecovery(flooring.subtotal - flooring.discount, {
+      fuelCharge,
+      carAllowance,
+      commissionPct,
+      commissionOverridePct,
+      commissionOverrideAmount,
+    });
+    return presentCustomerBill({
+      lineTotals: calcLines.map((l) => lineTotal(l)),
+      discount: flooring.discount,
+      taxRatePct: taxRate,
+      added: recovery.added,
+    });
+  })();
 
   return (
-    <div className="hidden text-black print:block">
-      <div className="flex items-start justify-between gap-6 border-b pb-4">
-        <div className="text-xl font-bold">{org.company_name}</div>
-        <div className="text-right">
-          <div className="text-lg font-semibold">ESTIMATE</div>
-          {title ? <div className="text-sm">{title}</div> : null}
-        </div>
-      </div>
+    <CustomerDocumentShell>
+      <CustomerDocHeader
+        org={org}
+        kind="Estimate"
+        number={number}
+        meta={meta}
+        totalLabel={firstTotals ? "Total" : undefined}
+        total={firstTotals ? firstTotals.total : null}
+      />
+      <CustomerDocParties
+        leftLabel="Prepared for"
+        name={customer?.full_name}
+        lines={[addr, contact]}
+        jobSite={showSite ? siteAddress : null}
+        org={org}
+      />
 
-      {customer ? (
-        <div className="py-4 text-sm">
-          <div className="text-xs uppercase tracking-wide text-gray-500">Prepared for</div>
-          <div className="font-medium">{customer.full_name}</div>
-          {addr ? <div className="text-xs text-gray-600">{addr}</div> : null}
-          {siteAddress && siteAddress !== addr ? (
-            <div className="mt-1 text-xs">
-              <span className="uppercase tracking-wide text-gray-500">Job site</span>{" "}
-              <span className="font-medium text-gray-800">{siteAddress}</span>
-            </div>
-          ) : null}
-        </div>
+      {detailed && narrative ? (
+        <p className="mt-5 whitespace-pre-wrap text-[14px] leading-relaxed">
+          {narrative}
+        </p>
       ) : null}
 
-      {(() => {
-        const narrative = customerCopyNarrative(jobDescription, showProjectDetails);
-        return (
-          <>
-            {detailed && narrative ? (
-              <p className="mb-4 whitespace-pre-wrap text-sm">{narrative}</p>
-            ) : null}
-            {options.map((o, oi) => {
-              const calcLines = o.lines.map(calc);
-              const flooring = optionTotalsWithDiscount(
-                calcLines,
-                taxRate,
-                discountKind,
-                discountValue,
-              );
-              const recovery = computeBillRecovery(
-                flooring.subtotal - flooring.discount,
-                {
-                  fuelCharge,
-                  carAllowance,
-                  commissionPct,
-                  commissionOverridePct,
-                  commissionOverrideAmount,
-                },
-              );
-              const totals = presentCustomerBill({
-                lineTotals: calcLines.map((l) => lineTotal(l)),
-                discount: flooring.discount,
-                taxRatePct: taxRate,
-                added: recovery.added,
-              });
-              const scope = buildCustomerScope(
-                o.lines.map(
-                  (l, i) =>
-                    ({
-                      id: l.id ?? l.key,
-                      option_id: "",
-                      position: i,
-                      room: l.room || null,
-                      description: l.description || "",
-                      note: l.note || null,
-                      line_type: l.line_type,
-                      sqft: num(l.sqft) || null,
-                      length_in: null,
-                      width_in: null,
-                      measure_unit: l.measure_unit,
-                      material_rate: num(l.material_rate) || null,
-                      labor_rate: num(l.labor_rate) || null,
-                      installed_rate: num(l.installed_rate) || null,
-                      flat_amount: num(l.flat_amount) || null,
-                      waste_pct: num(l.waste_pct) || null,
-                      product_id: l.product_id || null,
-                      manufacturer: l.manufacturer || null,
-                      style: l.style || null,
-                      color: l.color || null,
-                      item_no: l.item_no || null,
-                      material_cost: null,
-                      labor_cost: null,
-                      quantity: num(l.quantity) || null,
-                      unit: l.unit || null,
-                      category: (l.category || null) as EstimateLineItem["category"],
-                      measurements: null,
-                    }) satisfies EstimateLineItem,
-                ),
-                narrative,
-              );
-              return (
-                <div key={oi} className="mb-5">
-                  {options.length > 1 ? (
-                    <div className="mb-1 text-sm font-semibold">{o.name}</div>
-                  ) : null}
-                  {detailed ? (
-                    <table className="w-full border-collapse text-sm">
-                      <thead>
-                        <tr className="border-b text-left text-xs text-gray-500">
-                          <th className="py-1 pr-2 font-medium">Description</th>
-                          <th className="py-1 pl-2 text-right font-medium">Amount</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {o.lines.map((l, li) => {
-                          const amt = totals.lineTotals[li] ?? 0;
-                          if (!(amt > 0)) return null;
-                          return (
-                            <tr key={li} className="border-b align-top">
-                              <td className="py-1 pr-2">
-                                {l.room ? `${l.room} — ` : ""}
-                                {l.description}
-                              </td>
-                              <td className="py-1 pl-2 text-right tabular-nums">
-                                {formatMoney(amt)}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  ) : (
-                    <CustomerScopeView scope={scope} variant="full" narrative={narrative} />
-                  )}
-                  <div className="ml-auto mt-2 w-64 text-sm">
-                    {detailed ? (
-                      <>
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Subtotal</span>
-                          <span>{formatMoney(totals.subtotal)}</span>
-                        </div>
-                        {totals.discount > 0 ? (
-                          <div className="flex justify-between">
-                            <span className="text-gray-600">Discount</span>
-                            <span>−{formatMoney(totals.discount)}</span>
-                          </div>
-                        ) : null}
-                        <div className="flex justify-between">
-                          <span className="text-gray-600">Tax</span>
-                          <span>{formatMoney(totals.tax)}</span>
-                        </div>
-                      </>
-                    ) : null}
-                    <div className="flex justify-between border-t pt-1 text-base font-bold">
-                      <span>{options.length > 1 ? `${o.name} total` : "Total"}</span>
-                      <span>{formatMoney(totals.total)}</span>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </>
+      {options.map((o, oi) => {
+        const calcLines = o.lines.map(calc);
+        const flooring = optionTotalsWithDiscount(
+          calcLines,
+          taxRate,
+          discountKind,
+          discountValue,
         );
-      })()}
+        const recovery = computeBillRecovery(
+          flooring.subtotal - flooring.discount,
+          {
+            fuelCharge,
+            carAllowance,
+            commissionPct,
+            commissionOverridePct,
+            commissionOverrideAmount,
+          },
+        );
+        const totals = presentCustomerBill({
+          lineTotals: calcLines.map((l) => lineTotal(l)),
+          discount: flooring.discount,
+          taxRatePct: taxRate,
+          added: recovery.added,
+        });
+        const mapped = o.lines.map(
+          (l, i) =>
+            ({
+              id: l.id ?? l.key,
+              option_id: "",
+              position: i,
+              room: l.room || null,
+              description: l.description || "",
+              note: l.note || null,
+              line_type: l.line_type,
+              sqft: num(l.sqft) || null,
+              length_in: null,
+              width_in: null,
+              measure_unit: l.measure_unit,
+              material_rate: num(l.material_rate) || null,
+              labor_rate: num(l.labor_rate) || null,
+              installed_rate: num(l.installed_rate) || null,
+              flat_amount: num(l.flat_amount) || null,
+              waste_pct: num(l.waste_pct) || null,
+              product_id: l.product_id || null,
+              manufacturer: l.manufacturer || null,
+              style: l.style || null,
+              color: l.color || null,
+              item_no: l.item_no || null,
+              material_cost: null,
+              labor_cost: null,
+              quantity: num(l.quantity) || null,
+              unit: l.unit || null,
+              category: (l.category || null) as EstimateLineItem["category"],
+              measurements: null,
+            }) satisfies EstimateLineItem,
+        );
+        const scope = buildCustomerScope(mapped, narrative);
+        const priced = groupPricedLinesByRoom(
+          mapped.map((l, i) => ({
+            room: l.room,
+            label: customerLineLabel(l),
+            note: customerFacingLineNote(l.note),
+            amount: totals.lineTotals[i] ?? 0,
+          })),
+        );
+        const totalRows = [
+          { label: "Subtotal", value: formatMoney(totals.subtotal) },
+          ...(totals.discount > 0
+            ? [{ label: "Discount", value: `−${formatMoney(totals.discount)}` }]
+            : []),
+          { label: "Tax", value: formatMoney(totals.tax) },
+        ];
+        return (
+          <div key={oi} className="mt-6">
+            {compare ? (
+              <div className="mb-2 text-[16px] font-bold">{o.name}</div>
+            ) : null}
+            {detailed ? (
+              <CustomerDocAmountTable groups={priced} />
+            ) : (
+              <CustomerScopeView scope={scope} variant="full" narrative={narrative} />
+            )}
+            <CustomerDocTotals
+              rows={detailed ? totalRows : []}
+              totalLabel={compare ? `${o.name} total` : "Total"}
+              total={totals.total}
+              note="Applicable tax included."
+            />
+          </div>
+        );
+      })}
 
       {notes ? (
-        <div className="mt-4 text-xs text-gray-600">
-          <p className="whitespace-pre-wrap">{notes}</p>
-        </div>
+        <p className="mt-4 whitespace-pre-wrap text-[12px] text-neutral-600">
+          {notes}
+        </p>
       ) : null}
-    </div>
+      <CustomerDocClose org={org} kind="estimate" />
+    </CustomerDocumentShell>
   );
 }

@@ -65,8 +65,8 @@ export function CustomerScopeView({
 export function FeaturedFlooring({ highlights }: { highlights: ScopeItem[] }) {
   if (!highlights.length) return null;
   return (
-    <div className="break-inside-avoid rounded-xl border-2 border-gray-300 px-4 py-3 dark:border-gray-600">
-      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-gray-500">
+    <div className="break-inside-avoid border-l-4 border-[#b51a00] bg-[#faf6f5] px-4 py-3 dark:border-[#b51a00] dark:bg-[#b51a00]/10">
+      <div className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-[#b51a00]">
         Your new flooring
       </div>
       <ul className="space-y-1">
