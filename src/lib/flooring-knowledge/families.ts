@@ -23,6 +23,24 @@ export type FlooringFamily =
   | "vinyl"
   | "other";
 
+const JOB_COLOR_FAMILIES = new Set<FlooringFamily>([
+  "carpet",
+  "lvp",
+  "hardwood",
+  "laminate",
+  "tile",
+  "vinyl",
+]);
+
+/**
+ * The mill price book is often one row per style. Color is typed on the
+ * estimate and stays on that style's catalog product — do not clone a SKU
+ * per colorway.
+ */
+export function familyTakesJobColor(family: FlooringFamily): boolean {
+  return JOB_COLOR_FAMILIES.has(family);
+}
+
 export type HardwoodConstruction = "solid" | "engineered" | "unknown";
 
 /**

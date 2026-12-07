@@ -125,6 +125,7 @@ import { inferLineRoom, recoverRollCutFromSavedArea } from "@/lib/guided-estimat
 import { saveProductRate, createProductInline } from "../catalog/actions";
 import { writeScopeDescription } from "./ai-actions";
 import { ProductPicker, type CustomProductInput } from "./product-picker";
+import { StyleColorField } from "./style-color-field";
 import type { AddonCatalogItem } from "@/lib/data/addon-defaults";
 import { SegmentedField } from "@/components/ui/segmented-field";
 import { AreaCalculator } from "@/components/area-calculator";
@@ -3457,18 +3458,15 @@ export function EstimateBuilder({
                             re-asked here. The product name isn't re-entered either;
                             the picker above shows what's selected. */}
                         {isFlooring ? (
-                          <div className="max-w-xs">
-                            <label className="mb-1 block text-xs text-muted-foreground">
-                              Color
-                            </label>
-                            <Input
-                              value={line.color}
-                              onChange={(e) => updateLine(oi, li, { color: e.target.value })}
-                              placeholder={line.category === "carpet" ? "e.g. Seagull" : "Color / finish"}
-                              list="estimate-color-suggestions"
-                              className="h-11 sm:h-9 text-base sm:text-sm"
-                            />
-                          </div>
+                          <StyleColorField
+                            productId={line.product_id || null}
+                            value={line.color}
+                            onChange={(color) => updateLine(oi, li, { color })}
+                            extra={colorSuggestions}
+                            placeholder={
+                              line.category === "carpet" ? "e.g. Seagull" : "Color / finish"
+                            }
+                          />
                         ) : null}
 
                         {/* DESCRIPTION — your plain-language note for this line. Shows

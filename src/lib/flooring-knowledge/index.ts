@@ -14,6 +14,7 @@ export {
   INSTALL_METHOD_LABELS,
   CONDITION_CONFIDENCE_LABELS,
   familyFromCatalogCategory,
+  familyTakesJobColor,
   familyFromSurfaceLabel,
   hardwoodConstructionFromLabel,
   catalogCategoryForFamily,

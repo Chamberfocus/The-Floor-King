@@ -63,7 +63,7 @@ export default async function ReportsPage() {
             href: "/reports/products",
             icon: Package,
             title: "Product performance",
-            desc: "Best & worst sellers by revenue and margin, plus dead stock.",
+            desc: "Best & worst sellers by revenue and margin, colors sold, and dead stock.",
           },
         ]
       : []),

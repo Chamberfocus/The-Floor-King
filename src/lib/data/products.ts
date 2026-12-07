@@ -256,6 +256,78 @@ const TEXT_MATCH_COLS = [
   "notes",
 ] as const;
 
+/**
+ * Styles whose color was typed on an estimate, even when the catalog row
+ * has no color. Searching "Seagull" should still find that carpet style.
+ */
+async function productsQuotedInColor(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: { from: (t: string) => any },
+  tokens: string[],
+  displayLimit: number,
+  opts: CatalogSearchOpts,
+): Promise<Product[]> {
+  const colorTokens = tokens.filter((t) => t.trim().length >= 3);
+  if (!colorTokens.length) return [];
+  const orFilter = colorTokens.map((t) => `color.ilike.${likePattern(t)}`).join(",");
+  let lines: { product_id: string | null }[] | null = null;
+  try {
+    const { data, error } = await supabase
+      .from("estimate_line_items")
+      .select("product_id")
+      .not("product_id", "is", null)
+      .or(orFilter)
+      .limit(80);
+    if (error || !Array.isArray(data)) return [];
+    lines = data as { product_id: string | null }[];
+  } catch {
+    return [];
+  }
+  if (!lines?.length) return [];
+  const ids = [
+    ...new Set(lines.map((r) => r.product_id).filter(Boolean)),
+  ] as string[];
+  if (!ids.length) return [];
+  const { data, error: prodError } = await withCatalogColumns((cols) => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    let q: any = supabase.from("products").select(cols).in("id", ids).limit(displayLimit);
+    if (opts.activeOnly !== false) q = q.eq("active", true);
+    const cats = (opts.categories ?? []).map((c) => c.trim()).filter(Boolean);
+    if (cats.length === 1) q = q.eq("category", cats[0]);
+    else if (cats.length > 1) q = q.in("category", cats);
+    return q;
+  });
+  if (prodError || !Array.isArray(data)) return [];
+  return (data as Product[]).filter(
+    (p) => opts.includeLabor || p.category !== "labor",
+  );
+}
+
+async function mergeQuotedColorHits(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  supabase: { from: (t: string) => any },
+  query: string,
+  tokens: string[],
+  rows: Product[],
+  displayLimit: number,
+  opts: CatalogSearchOpts,
+): Promise<Product[]> {
+  if (!tokens.length) return rows;
+  let extra: Product[] = [];
+  try {
+    extra = await productsQuotedInColor(supabase, tokens, displayLimit, opts);
+  } catch {
+    return rows;
+  }
+  if (!extra.length) return rows;
+  const seen = new Set(rows.map((p) => p.id));
+  const fresh = extra.filter((p) => !seen.has(p.id));
+  if (!fresh.length) return rows;
+  const enriched = await enrichCatalogProducts(supabase, fresh);
+  const merged = [...enriched, ...rows];
+  return rankCatalogProducts(merged, query).slice(0, displayLimit);
+}
+
 function tokenColumnOr(token: string, cols: readonly string[]): string {
   const parts: string[] = [];
   for (const alias of tokenAliases(token)) {
@@ -415,7 +487,16 @@ export async function searchCatalogWith(
   } catch {
     scoped = null;
   }
-  if (scoped) return scoped;
+  if (scoped) {
+    return mergeQuotedColorHits(
+      supabase,
+      query,
+      tokens,
+      scoped,
+      displayLimit,
+      searchOpts,
+    );
+  }
 
   /**
    * Search and rank in Postgres, where the trigram index can be used.
@@ -485,7 +566,17 @@ export async function searchCatalogWith(
         );
         const textRanked = tokens.length ? rankCatalogProducts(merged, query) : merged;
         const catRanked = rest.length ? rankCatalogProducts(catRows, rest.join(" ")) : catRows;
-        return enrichCatalogProducts(supabase, [...textRanked, ...catRanked].slice(0, displayLimit));
+        return mergeQuotedColorHits(
+          supabase,
+          query,
+          tokens,
+          await enrichCatalogProducts(
+            supabase,
+            [...textRanked, ...catRanked].slice(0, displayLimit),
+          ),
+          displayLimit,
+          searchOpts,
+        );
       }
     } catch {
       // Falls through to the original path — see below.
@@ -516,9 +607,16 @@ export async function searchCatalogWith(
   if (!tokens.length) {
     return enrichCatalogProducts(supabase, rows.slice(0, displayLimit));
   }
-  return enrichCatalogProducts(
+  return mergeQuotedColorHits(
     supabase,
-    rankCatalogProducts(rows, query).slice(0, displayLimit),
+    query,
+    tokens,
+    await enrichCatalogProducts(
+      supabase,
+      rankCatalogProducts(rows, query).slice(0, displayLimit),
+    ),
+    displayLimit,
+    searchOpts,
   );
 }
 

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, TrendingUp, TrendingDown, PackageX } from "lucide-react";
+import { ArrowLeft, TrendingUp, TrendingDown, PackageX, Palette } from "lucide-react";
 import {
   Card,
   CardContent,
@@ -22,6 +22,7 @@ import {
   getProductPerformance,
   getDeadStock,
 } from "@/lib/data/product-performance";
+import { getColorwaySales } from "@/lib/data/style-colors";
 import { formatMoney } from "@/lib/format";
 import { reorderAlertsFor } from "@/lib/data/stock-rolls";
 
@@ -32,9 +33,10 @@ export default async function ProductPerformancePage() {
   const profile = await requireProfile();
   if (profile.role !== "admin") redirect("/");
 
-  const [perf, dead] = await Promise.all([
+  const [perf, dead, colorways] = await Promise.all([
     getProductPerformance(),
     getDeadStock(90),
+    getColorwaySales(),
   ]);
   const remnantAlerts = await reorderAlertsFor(dead.map((d) => d.product.id));
   const onHandLabel = (p: (typeof dead)[number]["product"]) => {
@@ -90,11 +92,11 @@ export default async function ProductPerformancePage() {
       </Link>
       <PageHeader
         title="Product performance"
-        description="What actually sells and earns — from products used on real jobs — plus stock that's tying up cash."
+        description="What actually sells and earns — from products used on real jobs — plus colors sold on those styles, and stock that's tying up cash."
       />
 
       {perf.length === 0 ? (
-        <Card>
+        <Card className="mb-6">
           <CardContent className="pt-6 text-sm text-muted-foreground">
             No sold products yet. Once you create jobs from estimates that use
             catalog products, your best and worst sellers show up here.
@@ -293,6 +295,124 @@ export default async function ProductPerformancePage() {
           </Card>
         </>
       )}
+
+      <Card className="mb-6 mt-6">
+        <CardHeader>
+          <CardTitle className="flex items-center gap-2 text-base">
+            <Palette className="size-4 text-primary" /> Colors sold
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          {colorways.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              No sold jobs have a color on the line yet. Type the color when you
+              pick the style — it stays on that price-book product, and yards
+              sold show up here with the customers who have it.
+            </p>
+          ) : (
+            <>
+              <p className="mb-3 text-sm text-muted-foreground">
+                Same style, each color counted from sold jobs. The catalog
+                product is not split.
+              </p>
+              <div className="space-y-2 md:hidden">
+                {colorways.slice(0, 40).map((row) => (
+                  <div
+                    key={`${row.productId}:${row.colorKey}`}
+                    className="rounded-lg border p-3"
+                  >
+                    <div className="font-medium">
+                      {row.color}
+                      <span className="ml-1 text-xs font-normal text-muted-foreground">
+                        {row.style || row.name}
+                        {row.manufacturer ? ` · ${row.manufacturer}` : ""}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 grid grid-cols-2 gap-2 text-sm">
+                      <div>
+                        <div className="text-xs text-muted-foreground">Jobs</div>
+                        <div className="font-medium">{row.jobs}</div>
+                      </div>
+                      <div>
+                        <div className="text-xs text-muted-foreground">Units</div>
+                        <div className="font-medium">{Math.round(row.units)}</div>
+                      </div>
+                    </div>
+                    {row.customers.length ? (
+                      <div className="mt-2 flex flex-wrap gap-x-2 gap-y-1 text-sm">
+                        {row.customers.slice(0, 6).map((c) => (
+                          <Link
+                            key={c.id}
+                            href={`/customers/${c.id}`}
+                            className="text-primary hover:underline"
+                          >
+                            {c.name}
+                          </Link>
+                        ))}
+                        {row.customers.length > 6 ? (
+                          <span className="text-muted-foreground">
+                            +{row.customers.length - 6}
+                          </span>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+              <div className="hidden overflow-x-auto md:block">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>Color</TableHead>
+                      <TableHead>Style</TableHead>
+                      <TableHead className="text-right">Jobs</TableHead>
+                      <TableHead className="text-right">Units</TableHead>
+                      <TableHead>Customers</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {colorways.slice(0, 40).map((row) => (
+                      <TableRow key={`${row.productId}:${row.colorKey}`}>
+                        <TableCell className="font-medium">{row.color}</TableCell>
+                        <TableCell className="text-muted-foreground">
+                          {row.style || row.name}
+                          {row.manufacturer ? (
+                            <span className="ml-1 text-xs">{row.manufacturer}</span>
+                          ) : null}
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {row.jobs}
+                        </TableCell>
+                        <TableCell className="text-right text-muted-foreground">
+                          {Math.round(row.units)}
+                        </TableCell>
+                        <TableCell>
+                          <span className="flex flex-wrap gap-x-2 gap-y-1">
+                            {row.customers.slice(0, 4).map((c) => (
+                              <Link
+                                key={c.id}
+                                href={`/customers/${c.id}`}
+                                className="text-sm text-primary hover:underline"
+                              >
+                                {c.name}
+                              </Link>
+                            ))}
+                            {row.customers.length > 4 ? (
+                              <span className="text-xs text-muted-foreground">
+                                +{row.customers.length - 4}
+                              </span>
+                            ) : null}
+                          </span>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            </>
+          )}
+        </CardContent>
+      </Card>
 
       {/* Dead stock */}
       <Card>

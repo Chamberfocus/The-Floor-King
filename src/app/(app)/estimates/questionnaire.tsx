@@ -98,6 +98,7 @@ import {
   billingUnitForArea,
   emptyInstallContext,
   familyFromCatalogCategory,
+  familyTakesJobColor,
   formatDimensionPair,
   EXTRA_AREA_MEASURED_LABEL,
   EXTRA_AREA_MEASURED_PLACEHOLDER,
@@ -217,6 +218,7 @@ import { AreaCalculator } from "@/components/area-calculator";
 import { AreaAmountField, MeasureAreaUnitToggle, useMeasureAreaUnit } from "@/components/measure-area-unit";
 import { formatMeasureAreaLabel } from "@/lib/measure-area-unit";
 import { ProductPicker, type CustomProductInput } from "./product-picker";
+import { StyleColorField } from "./style-color-field";
 import {
   createSmartEstimate,
   saveEstimateDraft,
@@ -595,6 +597,24 @@ function toProductAns(p: Product): ProductAns {
     species: p.species?.trim() || null,
   };
 }
+
+function JobStyleColor({
+  p,
+  onChange,
+}: {
+  p: ProductAns;
+  onChange: (next: ProductAns) => void;
+}) {
+  if (!familyTakesJobColor(familyFromCatalogCategory(p.category))) return null;
+  return (
+    <StyleColorField
+      productId={p.productId || null}
+      value={p.color ?? ""}
+      onChange={(color) => onChange({ ...p, color })}
+    />
+  );
+}
+
 /** A one-off product typed in the picker — used on this estimate only, never
  *  saved to the catalog (no productId). */
 function customToProductAns(input: CustomProductInput): ProductAns {
@@ -5042,6 +5062,11 @@ function QuestionBody({
       for (const k of Object.keys(nb)) if (nb[k]) nb[k] = { ...nb[k]!, wastePct: pct };
       set({ kind: "floor_map", byRoom: nb });
     };
+    const fillColor = (color: string) => {
+      const nb = { ...byRoom };
+      for (const k of Object.keys(nb)) if (nb[k]) nb[k] = { ...nb[k]!, color };
+      set({ kind: "floor_map", byRoom: nb });
+    };
     const assignedProducts = floorRooms
       .map((rm, i) => byRoom[roomKey(rm.name, i)])
       .filter(Boolean) as ProductAns[];
@@ -5052,6 +5077,10 @@ function QuestionBody({
     const commonWaste =
       assignedProducts.length && assignedProducts.every((p) => p.wastePct === assignedProducts[0].wastePct)
         ? assignedProducts[0].wastePct
+        : "";
+    const commonColor =
+      assignedProducts.length && assignedProducts.every((p) => (p.color ?? "") === (assignedProducts[0].color ?? ""))
+        ? assignedProducts[0].color ?? ""
         : "";
     /**
      * No rooms yet.
@@ -5100,6 +5129,16 @@ function QuestionBody({
             onUseOnce={(input) => fillEmpty(customToProductAns(input))}
           />
           {/* Waste — all rooms at once (each room still overridable below). */}
+          {assignedProducts.length &&
+          familyTakesJobColor(familyFromCatalogCategory(assignedProducts[0].category)) ? (
+            <div className="mt-2 border-t pt-2">
+              <StyleColorField
+                productId={assignedProducts[0].productId || null}
+                value={commonColor}
+                onChange={fillColor}
+              />
+            </div>
+          ) : null}
           {assignedProducts.length ? (
             <div className="mt-2 flex items-center gap-2 border-t pt-2">
               <label className="text-xs font-medium text-muted-foreground">Waste — all rooms</label>
@@ -5153,6 +5192,7 @@ function QuestionBody({
                 onCreated={(prod) => setRoom(key, toProductAns(prod))}
                 onUseOnce={(input) => setRoom(key, customToProductAns(input))}
               />
+              {p ? <JobStyleColor p={p} onChange={(np) => setRoom(key, np)} /> : null}
               {p && VERSATRIM_FLOOR_FAMILIES.has(family) ? (
                 <div className="mt-2">
                   <VersatrimMatchCard product={p} />
@@ -5720,6 +5760,7 @@ function QuestionBody({
           onCreated={(prod) => setMain(toProductAns(prod))}
           onUseOnce={(input) => setMain(customToProductAns(input))}
         />
+        {p ? <JobStyleColor p={p} onChange={setMain} /> : null}
         {p && VERSATRIM_FLOOR_FAMILIES.has(family) ? <VersatrimMatchCard product={p} /> : null}
         {p ? (
           <>
@@ -6539,6 +6580,7 @@ function QuestionBody({
             onUseOnce={(input) => setProduct(customToProductAns(input))}
           />
           ) : null}
+          {same && p ? <JobStyleColor p={p} onChange={setProduct} /> : null}
           {same && p ? (
             <SellPriceEditor
               p={p}
@@ -6572,6 +6614,12 @@ function QuestionBody({
                   onCreated={(prod) => assignGroupProduct(g.id, toProductAns(prod))}
                   onUseOnce={(input) => assignGroupProduct(g.id, customToProductAns(input))}
                 />
+                {!same && shown ? (
+                  <JobStyleColor
+                    p={shown}
+                    onChange={(next) => patchGroup(g.id, { product: next })}
+                  />
+                ) : null}
                 {shown ? (
                   <SellPriceEditor
                     p={shown}
@@ -6703,6 +6751,12 @@ function QuestionBody({
               }
             />
             {answer.product ? (
+              <JobStyleColor
+                p={answer.product}
+                onChange={(next) => mutate((a) => ({ ...a, product: next }))}
+              />
+            ) : null}
+            {answer.product ? (
               <SellPriceEditor
                 p={answer.product}
                 unitLabel="sq yd"
@@ -6760,6 +6814,12 @@ function QuestionBody({
                 onCreated={(prod) => assignGroupProduct(g.id, toProductAns(prod))}
                 onUseOnce={(input) => assignGroupProduct(g.id, customToProductAns(input))}
               />
+              {!same && shown ? (
+                <JobStyleColor
+                  p={shown}
+                  onChange={(next) => patchGroup(g.id, { product: next })}
+                />
+              ) : null}
               {!same && shown ? (
                 <SellPriceEditor
                   p={shown}

@@ -761,7 +761,14 @@ export default async function CustomerPage({
         : null,
       lines: lines.map((l) => ({
         id: l.id,
-        label: [l.room, l.description].filter(Boolean).join(" — ") || "Line item",
+        label:
+          [
+            l.room,
+            l.description,
+            (l.color ?? "").trim() ? `Color ${(l.color ?? "").trim()}` : null,
+          ]
+            .filter(Boolean)
+            .join(" — ") || "Line item",
         amount: seesMoney ? lineTotal(l) : null,
       })),
     };

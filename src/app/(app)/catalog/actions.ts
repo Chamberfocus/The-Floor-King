@@ -28,6 +28,7 @@ import {
   type ProductCategory,
 } from "@/lib/types";
 import { reorderAlertsFor, type ReorderAlert } from "@/lib/data/stock-rolls";
+import { listColorsForProduct } from "@/lib/data/style-colors";
 
 /** Live catalog search for the estimate material picker. Includes inactive
  *  products (ranked after active) so a discontinued item you know is there is
@@ -57,6 +58,15 @@ export async function searchCatalogProducts(
     if (roleMaySeeCatalogSell(role)) return priced;
     return { ...priced, catalog_sell: null, clearance_price: null };
   });
+}
+
+/** Colors already quoted on this catalog style. Empty until the style is used. */
+export async function listProductColorways(productId: string): Promise<string[]> {
+  const profile = await getProfile();
+  if (!profile) return [];
+  const id = (productId ?? "").trim();
+  if (!id) return [];
+  return listColorsForProduct(id);
 }
 
 /** Remnant units for catalog picker on-hand mixed-product SUM hide. Default
