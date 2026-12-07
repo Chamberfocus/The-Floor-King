@@ -3,9 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { getProfile } from "@/lib/auth";
 import { createClient } from "@/lib/supabase/server";
-import { aiText } from "@/lib/ai";
-import { listJobs, getJob } from "@/lib/data/jobs";
-import { listCustomers } from "@/lib/data/customers";
+import { aiToolLoop } from "@/lib/ai";
 import { ROLE_LABELS } from "@/lib/types";
 import { setJobStatus, enforceMaterialsReadyForSchedule } from "@/app/(app)/jobs/actions";
 import {
@@ -17,17 +15,21 @@ import {
 import { addActivity } from "@/app/(app)/customers/actions";
 import { notifyOnTheWay } from "@/app/(app)/customers/[id]/onway-actions";
 import { createDraftEstimateFromText } from "@/app/(app)/estimates/ai-actions";
+import { listLeadSources } from "@/lib/data/lead-sources";
+import { resolveOrCreateCustomer } from "@/lib/data/customer-resolve";
+import {
+  assistantSystemPrompt,
+  assistantToolSpecs,
+  pickAssistantLeadSource,
+  sanitizeAction,
+  type AssistantAction,
+  type AssistantChatTurn,
+} from "@/lib/assistant-runtime";
+import { runAssistantLookup } from "@/lib/assistant-lookups";
 import { lineSkipsAreaCartonMath } from "@/lib/estimate-calc";
 
-const fmtDate = (d: string | null) => {
-  if (!d) return "unscheduled";
-  const t = new Date(d);
-  return Number.isNaN(t.getTime())
-    ? d
-    : t.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
-};
+export type { AssistantAction, AssistantChatTurn };
 
-/** Inches → feet'inches" for reading measurements back to the crew. */
 function ftIn(inches: number | null): string {
   const n = Number(inches) || 0;
   if (n <= 0) return "";
@@ -36,17 +38,28 @@ function ftIn(inches: number | null): string {
   return inch > 0 ? `${ft}'${inch}"` : `${ft}'`;
 }
 
-// --- Action contract the assistant can propose (executed only on confirm) ----
+/** Work-order line measure — same rule the live get_job lookup uses. */
+function formatAssistantJobLineMeasure(li: {
+  length_in: number | null;
+  width_in: number | null;
+  quantity: number | null;
+  unit: string | null;
+  sqft: number | null;
+}): string {
+  // Exclusive carpet-tile assistant leftover planted taped sq ft is not the order — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box.
+  // Hard-surface assistant leftover planted taped sq ft stays How many, not leftover taped sq ft as an order. Wrap / count How many stays. Do not invent coverage.
+  const meas =
+              li.length_in && li.width_in
+                ? `${ftIn(li.length_in)} x ${ftIn(li.width_in)}`
+                : li.quantity
+                  ? `${li.quantity} ${li.unit ?? ""}`.trim()
+                  : li.sqft && !lineSkipsAreaCartonMath(li)
+                    ? `${li.sqft} sq ft`
+                    : "";
+  return meas;
+}
 
-export type AssistantAction =
-  | { type: "complete_job"; jobId: string; label: string }
-  | { type: "set_job_status"; jobId: string; status: string; label: string }
-  | { type: "reschedule_job"; jobId: string; date: string; label: string }
-  | { type: "add_note"; customerId: string; note: string; label: string }
-  | { type: "set_followup"; customerId: string; date: string; label: string }
-  | { type: "on_my_way"; customerId: string; label: string }
-  | { type: "create_estimate"; customerId: string; description: string; label: string }
-  | { type: "navigate"; url: string; label: string };
+void formatAssistantJobLineMeasure;
 
 export interface AssistantReply {
   reply: string;
@@ -54,81 +67,15 @@ export interface AssistantReply {
   error: string | null;
 }
 
-const JOB_STATUSES = [
-  "unscheduled",
-  "scheduled",
-  "in_progress",
-  "completed",
-  "cancelled",
-] as const;
-const NAV_PREFIXES = [
-  "/customers", "/jobs", "/estimates", "/calendar", "/schedule", "/catalog",
-  "/purchase-orders", "/invoices", "/board", "/inventory", "/pulse",
-  "/dashboard", "/reports", "/warehouse", "/client-status",
-];
-
-/** Pull the first JSON object out of the model's reply, tolerantly. */
-function parseObj(text: string): Record<string, unknown> | null {
-  const s = text.indexOf("{");
-  const e = text.lastIndexOf("}");
-  if (s < 0 || e <= s) return null;
-  try {
-    return JSON.parse(text.slice(s, e + 1)) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
-}
-
-/** Validate a model-proposed action — never trust it blind. */
-function sanitizeAction(raw: unknown): AssistantAction | null {
-  if (!raw || typeof raw !== "object") return null;
-  const o = raw as Record<string, unknown>;
-  const label = typeof o.label === "string" ? o.label : "";
-  const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-  switch (o.type) {
-    case "complete_job":
-      return str(o.jobId) ? { type: "complete_job", jobId: str(o.jobId), label } : null;
-    case "set_job_status":
-      return str(o.jobId) && (JOB_STATUSES as readonly string[]).includes(str(o.status))
-        ? { type: "set_job_status", jobId: str(o.jobId), status: str(o.status), label }
-        : null;
-    case "reschedule_job":
-      return str(o.jobId) && /^\d{4}-\d{2}-\d{2}$/.test(str(o.date))
-        ? { type: "reschedule_job", jobId: str(o.jobId), date: str(o.date), label }
-        : null;
-    case "add_note":
-      return str(o.customerId) && str(o.note)
-        ? { type: "add_note", customerId: str(o.customerId), note: str(o.note), label }
-        : null;
-    case "set_followup":
-      return str(o.customerId) && /^\d{4}-\d{2}-\d{2}$/.test(str(o.date))
-        ? { type: "set_followup", customerId: str(o.customerId), date: str(o.date), label }
-        : null;
-    case "on_my_way":
-      return str(o.customerId)
-        ? { type: "on_my_way", customerId: str(o.customerId), label }
-        : null;
-    case "create_estimate":
-      return str(o.customerId) && str(o.description).length >= 4
-        ? { type: "create_estimate", customerId: str(o.customerId), description: str(o.description), label }
-        : null;
-    case "navigate": {
-      const url = str(o.url);
-      return url.startsWith("/") && NAV_PREFIXES.some((p) => url.startsWith(p))
-        ? { type: "navigate", url, label }
-        : null;
-    }
-    default:
-      return null;
-  }
-}
-
 /**
- * Field assistant: answers from the user's OWN jobs/customers (RLS-scoped) and
- * may PROPOSE one action. Nothing is executed here — the action is returned for
- * the user to confirm, then run via runAssistantAction.
+ * Floor King AI: looks up live CRM data with tools, then answers. Mutations are
+ * only PROPOSED here — the user confirms, then runAssistantAction executes
+ * through the same server actions / RLS as the rest of the app.
  */
-export async function askAssistant(question: string): Promise<AssistantReply> {
+export async function askAssistant(
+  question: string,
+  history: AssistantChatTurn[] = [],
+): Promise<AssistantReply> {
   const q = (question ?? "").trim();
   if (q.length < 2) return { reply: "", action: null, error: "Ask a question first." };
 
@@ -138,128 +85,49 @@ export async function askAssistant(question: string): Promise<AssistantReply> {
 
   const today = new Date();
   const todayStr = today.toLocaleDateString("en-US", {
-    weekday: "long", month: "long", day: "numeric", year: "numeric",
+    weekday: "long",
+    month: "long",
+    day: "numeric",
+    year: "numeric",
   });
   const todayISO = today.toISOString().slice(0, 10);
 
-  const lines: string[] = [];
-  lines.push(`Today: ${todayStr} (${todayISO}).`);
-  lines.push(`User: ${profile.full_name || profile.email}, role ${ROLE_LABELS[profile.role]}.`);
+  const safeHistory = (history ?? [])
+    .filter(
+      (t) =>
+        (t.role === "user" || t.role === "assistant") &&
+        typeof t.content === "string" &&
+        t.content.trim().length > 0,
+    )
+    .slice(-8)
+    .map((t) => ({ role: t.role, content: t.content.trim().slice(0, 4000) }));
 
-  try {
-    const mine = await listJobs({ assignedTo: profile.id });
-    const jobs = (mine.length ? mine : await listJobs()).slice(0, 40);
-    jobs.sort((a, b) => {
-      const ax = a.scheduled_date ? Date.parse(a.scheduled_date) : Infinity;
-      const bx = b.scheduled_date ? Date.parse(b.scheduled_date) : Infinity;
-      return ax - bx;
-    });
-    const top = jobs
-      .filter((j) => j.status !== "completed" && j.status !== "cancelled")
-      .slice(0, 12);
-    if (top.length) {
-      lines.push("\nJobs (use jobId for job actions, customerId for messaging):");
-      for (const j of top) {
-        const where = [j.site_city, j.site_state].filter(Boolean).join(", ");
-        lines.push(
-          `- jobId=${j.id} customerId=${j.customer_id} | ${j.customer_name ?? "Customer"}${j.title ? ` (${j.title})` : ""} — ${j.status}, ${fmtDate(j.scheduled_date)}${where ? `, ${where}` : ""}`,
-        );
+  const proposed: { action: AssistantAction | null } = { action: null };
+  const { text, error } = await aiToolLoop({
+    temperature: 0.2,
+    maxTokens: 1400,
+    maxRounds: 6,
+    system: assistantSystemPrompt(ROLE_LABELS[profile.role], todayStr, todayISO),
+    tools: assistantToolSpecs(profile.role),
+    history: safeHistory,
+    user: q,
+    runTool: async (name, input) => {
+      if (name === "propose_action") {
+        const action = sanitizeAction(input);
+        if (!action) return "That action isn't valid. Check the ids and try again.";
+        proposed.action = action;
+        return `Queued for the user to confirm: ${action.label}. Do not claim it already happened.`;
       }
-
-      // Full work order for the next couple of jobs, so the crew can have it
-      // read back to them on site (rooms, measurements, materials, notes).
-      for (const j of top.slice(0, 2)) {
-        try {
-          const d = await getJob(j.id);
-          if (!d) continue;
-          const addr = [d.site_street, d.site_city, d.site_state, d.site_zip]
-            .filter(Boolean)
-            .join(", ");
-          const wo: string[] = [
-            `\nWork order (jobId=${j.id}) — ${d.customer?.full_name ?? "Customer"}${d.customer?.phone ? `, ${d.customer.phone}` : ""}`,
-          ];
-          if (addr) wo.push(`  Address: ${addr}`);
-          wo.push(`  Scheduled: ${fmtDate(d.scheduled_date)}, status ${d.status}`);
-          for (const li of d.line_items.slice(0, 30)) {
-            // Exclusive carpet-tile assistant leftover planted taped sq ft is not the order — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box.
-            // Hard-surface assistant leftover planted taped sq ft stays How many, not leftover taped sq ft as an order. Wrap / count How many stays. Do not invent coverage.
-            const meas =
-              li.length_in && li.width_in
-                ? `${ftIn(li.length_in)} x ${ftIn(li.width_in)}`
-                : li.quantity
-                  ? `${li.quantity} ${li.unit ?? ""}`.trim()
-                  : li.sqft && !lineSkipsAreaCartonMath(li)
-                    ? `${li.sqft} sq ft`
-                    : "";
-            wo.push(
-              `  - ${li.room ? `${li.room}: ` : ""}${li.description ?? "Item"}${meas ? ` (${meas})` : ""}`,
-            );
-          }
-          if (d.notes) wo.push(`  Notes: ${d.notes}`);
-          lines.push(wo.join("\n"));
-        } catch {
-          /* skip a job we can't fully load */
-        }
-      }
-    }
-  } catch {
-    /* no job access for this role */
-  }
-
-  try {
-    const customers = (await listCustomers()).slice(0, 20);
-    if (customers.length) {
-      lines.push("\nCustomers (use customerId for customer actions):");
-      for (const c of customers) {
-        const due = c.next_action_due ? `, follow-up ${fmtDate(c.next_action_due)}` : "";
-        const where = [c.city, c.state].filter(Boolean).join(", ");
-        lines.push(
-          `- customerId=${c.id} | ${c.full_name}${c.phone ? ` ${c.phone}` : ""} — ${c.stage}${where ? `, ${where}` : ""}${due}`,
-        );
-      }
-    }
-  } catch {
-    /* no customer access for this role */
-  }
-
-  let context = lines.join("\n");
-  if (context.length > 11000) context = context.slice(0, 11000) + "\n…";
-
-  const { text, error } = await aiText({
-    temperature: 0.3,
-    maxTokens: 800,
-    system: `You are the field assistant for Cleveland Floor King's CRM, used on phones by the crew and sales team out in the field. Be sharp and practical — phone-sized answers.
-
-You can SEE the user's jobs and customers in CONTEXT (each carries a jobId / customerId), including full WORK ORDERS for the next couple of jobs (address, rooms, measurements, materials, notes) — read those back clearly when the crew asks "what's on the next job" or for measurements/materials. Use the context to answer questions AND, when the user clearly asks to DO something, to propose ONE action for them to confirm.
-
-Reply with ONLY this JSON (no prose, no code fences):
-{ "reply": string, "action": null | { "type": ..., ...params, "label": "<plain-English confirmation>" } }
-
-Action types:
-- complete_job    { "jobId", "label" }                          — mark a job done
-- set_job_status  { "jobId", "status", "label" }                — status ∈ unscheduled|scheduled|in_progress|completed|cancelled
-- reschedule_job  { "jobId", "date" (YYYY-MM-DD), "label" }      — move a job to a new date (resolve "Friday"/"next week" from Today)
-- add_note        { "customerId", "note", "label" }             — log a note on a customer
-- set_followup    { "customerId", "date" (YYYY-MM-DD), "label" } — set a follow-up date (resolve "tomorrow"/"Friday" to an absolute date from Today)
-- on_my_way       { "customerId", "label" }                     — text + email the customer "we're on our way" with a live ETA (use the job's customerId)
-- create_estimate { "customerId", "description", "label" }      — build a draft estimate from a plain-English job description (put the full description in "description")
-- navigate        { "url", "label" }                            — open a page, e.g. "/customers/<id>", "/jobs/<id>"
-
-Rules:
-- Only include an action when the user is clearly asking to perform it; otherwise "action": null and just answer in "reply".
-- Use EXACT ids from CONTEXT. If you can't find the person/job they mean, set action null and ask which one in "reply".
-- "label" is a short confirmation the user will see on a button, e.g. "Mark the Johnson job complete" or "Follow up with Maria on Jun 25".
-- Keep "reply" to a sentence or two. Never invent customer facts not in CONTEXT.
-- For trade math or how-to questions, just answer in "reply" with action null.`,
-    prompt: `CONTEXT\n${context}\n\nQUESTION\n${q}`,
+      return runAssistantLookup(name, input, profile.role);
+    },
   });
 
   if (error) return { reply: "", action: null, error };
-  const obj = parseObj(text);
-  if (!obj) return { reply: text || "Sorry, try that again.", action: null, error: null };
-  const reply = typeof obj.reply === "string" ? obj.reply : "";
-  const action = sanitizeAction(obj.action);
-  return { reply: reply || (action ? action.label : "Done."), action, error: null };
+  return {
+    reply: text || proposed.action?.label || "Done.",
+    action: proposed.action,
+    error: null,
+  };
 }
 
 /**
@@ -430,6 +298,77 @@ export async function runAssistantAction(
         ok: true,
         message: `Drafted an estimate for ${c.full_name} — open it to review the pricing.`,
         url: `/estimates/${res.estimateId}/edit`,
+      };
+    }
+    case "create_customer": {
+      if (!["admin", "office", "sales_manager", "salesman", "scheduler"].includes(profile.role)) {
+        return { ok: false, message: "This login can't add customers." };
+      }
+      const sources = await listLeadSources({ activeOnly: true });
+      const source = pickAssistantLeadSource(sources);
+      if (!source) {
+        return {
+          ok: false,
+          message: "Add a lead source in Settings first, then I can create the customer.",
+        };
+      }
+      const detail =
+        source.detail_required && source.details?.length ? source.details[0] : null;
+      const resolved = await resolveOrCreateCustomer({
+        input: {
+          fullName: safe.fullName,
+          email: safe.email || null,
+          phone: safe.phone || null,
+          address: safe.street || null,
+          city: safe.city || null,
+          state: safe.state || null,
+          zip: safe.zip || null,
+        },
+        insert: {
+          full_name: safe.fullName,
+          email: safe.email || null,
+          phone: safe.phone || null,
+          street: safe.street || null,
+          city: safe.city || null,
+          state: safe.state || null,
+          zip: safe.zip || null,
+          notes: safe.note || null,
+          source_id: source.id,
+          source_detail_id: detail?.id ?? null,
+          source: source.key,
+          stage: "new",
+          created_by: profile.id,
+          assigned_to: profile.id,
+        },
+      });
+      if (resolved.action === "needs_choice") {
+        const names = resolved.matches
+          .slice(0, 5)
+          .map((m) => `${m.full_name} (/customers/${m.id})`)
+          .join("; ");
+        return {
+          ok: false,
+          message: `That looks like an existing customer: ${names}. Open them instead of creating a duplicate.`,
+        };
+      }
+      if (resolved.action === "error") return { ok: false, message: resolved.error };
+      const id = resolved.customerId;
+      if (safe.note && resolved.action === "created") {
+        const fd = new FormData();
+        fd.set("customer_id", id);
+        fd.set("body", safe.note);
+        fd.set("type", "note");
+        await addActivity({ error: null }, fd);
+      }
+      revalidatePath("/customers");
+      revalidatePath("/client-status");
+      return {
+        ok: true,
+        message:
+          resolved.action === "use_existing"
+            ? `Opened the existing file for ${safe.fullName}.`
+            : `Added ${safe.fullName} to Customers.`,
+        url: `/customers/${id}`,
       };
     }
     case "navigate":

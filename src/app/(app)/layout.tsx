@@ -9,6 +9,8 @@ import { LiveSync } from "@/components/live-sync";
 
 // Authenticated pages are per-user and read cookies — never pre-render them.
 export const dynamic = "force-dynamic";
+/** Floor King AI on the FAB can take several tool rounds. */
+export const maxDuration = 60;
 
 export default async function AppLayout({
   children,

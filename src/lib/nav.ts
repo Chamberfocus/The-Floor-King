@@ -28,6 +28,7 @@ import {
   MessageSquare,
   Landmark,
   KeyRound,
+  Sparkles,
   type LucideIcon,
 } from "lucide-react";
 import { SHOP_TALK_ROLES } from "@/lib/shop-talk";
@@ -201,6 +202,20 @@ export const NAV_GROUPS: NavGroup[] = [
     items: [
       { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, roles: OVERVIEW },
       { label: "Reports", href: "/reports", icon: BarChart3, roles: OVERVIEW },
+      {
+        label: "AI",
+        href: "/assistant",
+        icon: Sparkles,
+        roles: [
+          "admin",
+          "office",
+          "sales_manager",
+          "salesman",
+          "scheduler",
+          "crew",
+          "warehouse",
+        ],
+      },
     ],
   },
 ];
@@ -419,6 +434,7 @@ const SHELL_BLUEPRINT: {
       { href: "/commissions", label: "True-up" },
       { href: "/dashboard" },
       { href: "/reports" },
+      { href: "/assistant", label: "AI" },
       { href: "/accounting" },
       { href: "/settings" },
     ],

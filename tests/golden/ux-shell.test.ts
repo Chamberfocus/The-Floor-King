@@ -73,6 +73,16 @@ describe("Phase A shell destinations", () => {
     expect(navItemsForRole("customer")).toEqual([]);
   });
 
+  it("gives every staff role Floor King AI", () => {
+    for (const role of STAFF) {
+      expect(
+        navItemsForRole(role).some((item) => item.href === "/assistant"),
+        role,
+      ).toBe(true);
+      expect(shellHrefs(role).has("/assistant"), role).toBe(true);
+    }
+  });
+
   it("keeps admin on settings, accounting, pulse, and purchasing", () => {
     const hrefs = shellHrefs("admin");
     for (const href of [
@@ -183,6 +193,7 @@ describe("Phase A shell grouping", () => {
       "/commissions",
       "/dashboard",
       "/reports",
+      "/assistant",
       "/accounting",
       "/settings",
     ]);
@@ -251,6 +262,7 @@ describe("Phase A active navigation", () => {
     expect(activeShellSection("/accounting/general-ledger", role)).toBe("more");
     expect(activeShellSection("/settings/stages", role)).toBe("more");
     expect(activeShellSection("/reports/products", role)).toBe("more");
+    expect(activeShellSection("/assistant", role)).toBe("more");
     expect(activeShellSection("/pipeline", role)).toBe("sales");
     expect(activeShellSection("/leads", role)).toBe("customers");
     expect(activeShellSection("/schedule", role)).toBe("schedule");

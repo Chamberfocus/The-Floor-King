@@ -565,7 +565,9 @@ export function AppShell({
       ) : (
         <MobileBottomNav role={profile.role} onMore={() => setMobileOpen(true)} />
       )}
-      {profile.role !== "customer" ? <FieldAssistant /> : null}
+      {profile.role !== "customer" ? (
+        <FieldAssistant field={profile.role === "crew" || profile.role === "warehouse"} />
+      ) : null}
       {profile.role !== "customer" ? <OnMyWayFab /> : null}
     </div>
   );
