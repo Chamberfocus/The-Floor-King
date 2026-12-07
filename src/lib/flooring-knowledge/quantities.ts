@@ -220,6 +220,61 @@ export function extraMeasuredSqftForTakeoff(args: {
 }
 
 /**
+ * Extra pad/foam taped onto a specific area comes out of the original pad
+ * cover so that area is not ordered twice.
+ */
+export function extraAreaCoverSqft(args: {
+  extras: Array<{
+    family: FlooringFamily;
+    productUnit?: string | null;
+    measuredSqft: number;
+  }>;
+  carpetInstallSystems?: InstallSystem[] | null;
+}): number {
+  let sum = 0;
+  for (const ex of args.extras) {
+    const sf = extraMeasuredSqftForTakeoff({
+      family: ex.family,
+      productUnit: ex.productUnit,
+      measuredSqft: ex.measuredSqft,
+      carpetInstallSystems: args.carpetInstallSystems,
+    });
+    if (sf != null) sum += sf;
+  }
+  return r2(sum);
+}
+
+export function coverSqftAfterExtraAreas(coverSqft: number, extraCoverSqft: number): number {
+  const cover = Number(coverSqft);
+  const extra = Number(extraCoverSqft);
+  if (!(cover > 0) || !Number.isFinite(cover)) return 0;
+  const take = Number.isFinite(extra) && extra > 0 ? extra : 0;
+  return r2(Math.max(0, cover - take));
+}
+
+/** Pull extra-area sq ft off room covers, last room first. */
+export function deductCoverSqftFromRooms<T extends { sqft: number }>(
+  rooms: T[],
+  deductSqft: number,
+): T[] {
+  let left = Number(deductSqft);
+  if (!(left > 0) || !Number.isFinite(left)) return rooms;
+  const next: T[] = [];
+  for (let i = rooms.length - 1; i >= 0; i--) {
+    const rm = rooms[i]!;
+    if (left <= 0) {
+      next.unshift(rm);
+      continue;
+    }
+    const take = Math.min(rm.sqft, left);
+    left = r2(left - take);
+    const remain = r2(rm.sqft - take);
+    if (remain > 0.005) next.unshift({ ...rm, sqft: remain });
+  }
+  return next;
+}
+
+/**
  * Extra SKU sold by roll / each / gal / lnft / bag. Empty unit stays TBD —
  * do not invent "each". Area-unit extras still use measured sq ft. Roll
  * goods still wait for cuts. Do not convert leftover taped sq ft or a

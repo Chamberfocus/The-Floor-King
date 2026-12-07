@@ -24,7 +24,7 @@ export function isInternalRuleCopy(text: string): boolean {
 }
 
 const CARPET_CUTS_HELP =
-  "Enter each carpet cut using the required length and roll width. Order quantity is calculated from the cuts, not from the room's measured square footage.";
+  "Enter each carpet cut with its length and roll width. Order comes from the cuts, not the room size. Pick a different style and color per area when the rooms do not match.";
 
 type HelpQuestion = {
   key?: string | null;
@@ -94,7 +94,7 @@ export function salespersonHelpFor(q: HelpQuestion, ctx: InstallContext): string
       return "Enter each sheet-vinyl cut with its length and roll width. Order quantity comes from those cuts, not from the room's measured square footage.";
     }
     if (!rollGoodsNeedCuts("carpet", carpetInstallSystemsFromLabels(ctx.answeredCarpetInstall))) {
-      return "Carpet tile is ordered from the measured area plus waste. A carton count shows only when the product lists coverage per box.";
+      return "Carpet tile is ordered from the measured area plus waste. Pick a different color per room when they do not match. A carton count shows only when the product lists coverage per box.";
     }
     return CARPET_CUTS_HELP;
   }

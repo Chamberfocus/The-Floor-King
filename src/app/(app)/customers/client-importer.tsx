@@ -10,7 +10,7 @@ import { createClient } from "@/lib/supabase/client";
 import { pdfToText, spreadsheetToText, chunkText } from "@/lib/pdf-client";
 import type { ClientRow } from "@/lib/extract";
 import { parseClients, importClients, previewImportClients } from "./import-actions";
-import type { ClassifiedImportRow } from "./import-actions";
+import type { ClassifiedImportRow } from "@/lib/customer-resolve";
 import {
   ImportClassBadge,
   ImportClassSummary,

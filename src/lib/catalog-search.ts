@@ -200,13 +200,23 @@ export function scoreCatalogProduct(p: RankableProduct, query: string): number {
   return s;
 }
 
+function compareStyleThenColor(a: RankableProduct, b: RankableProduct): number {
+  const styleA = (a.style ?? a.name ?? "").trim();
+  const styleB = (b.style ?? b.name ?? "").trim();
+  const byStyle = styleA.localeCompare(styleB);
+  if (byStyle) return byStyle;
+  const byColor = (a.color ?? "").trim().localeCompare((b.color ?? "").trim());
+  if (byColor) return byColor;
+  return (a.name ?? "").localeCompare(b.name ?? "");
+}
+
 export function rankCatalogProducts<T extends RankableProduct>(rows: T[], query: string): T[] {
   const q = query.trim();
   if (!q) return rows;
   return rows
     .map((p) => ({ p, s: scoreCatalogProduct(p, q) }))
     .filter((x) => x.s > 3)
-    .sort((a, b) => b.s - a.s || (a.p.name ?? "").localeCompare(b.p.name ?? ""))
+    .sort((a, b) => b.s - a.s || compareStyleThenColor(a.p, b.p))
     .map((x) => x.p);
 }
 

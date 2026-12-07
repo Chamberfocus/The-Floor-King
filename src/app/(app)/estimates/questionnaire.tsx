@@ -128,6 +128,9 @@ import {
   boxedCartonCoverageTbdDescription,
   areaDerivedMaterialQty,
   extraMeasuredSqftForTakeoff,
+  extraAreaCoverSqft,
+  coverSqftAfterExtraAreas,
+  deductCoverSqftFromRooms,
   extraAsksCountQty,
   extraCountQtyForEmit,
   extraCountReviewLine,
@@ -323,6 +326,32 @@ interface ProductAns {
 /** Extra pad/foam for a specific area. `sqft` is MEASURED area, not the order.
  *  `qty` is How many in the SKU unit for count extras — never leftover sq ft. */
 interface ExtraPad { id: string; product: ProductAns | null; sqft: string; qty?: string }
+
+function extraPadAreaSqft(
+  extras: ExtraPad[],
+  fallbackCategory: string,
+  carpetSystems?: InstallSystem[] | null,
+): number {
+  let pending = 0;
+  const picked: Array<{
+    family: FlooringFamily;
+    productUnit?: string | null;
+    measuredSqft: number;
+  }> = [];
+  for (const ex of extras) {
+    if (!ex.product) {
+      const sf = numv(ex.sqft);
+      if (sf > 0) pending += r2(sf);
+      continue;
+    }
+    picked.push({
+      family: familyFromCatalogCategory(ex.product.category || fallbackCategory),
+      productUnit: ex.product.unit,
+      measuredSqft: numv(ex.sqft),
+    });
+  }
+  return r2(pending + extraAreaCoverSqft({ extras: picked, carpetInstallSystems: carpetSystems }));
+}
 /** One demo type + the area it covers (repeatable "demo" step). */
 interface DemoRow { id: string; option: string; sqft: string }
 /** One trim/molding line — a quick-picked type with color/size, and an optional
@@ -1752,6 +1781,16 @@ export function Questionnaire({
               ? { name: "Landings", sqft: landingJob.sqft, lenIn: null as number | null, widIn: null as number | null }
               : null;
           const roomsForProduct = landingRoom ? [...coverRooms, landingRoom] : coverRooms;
+          const padCoverQuestion = Boolean(padFoamTakeoffLabel({ key: q.key, category: cat }));
+          const extraPadSf = padCoverQuestion
+            ? extraPadAreaSqft(a.extras, cat, carpetSystems)
+            : 0;
+          const mainCoverSf = padCoverQuestion
+            ? coverSqftAfterExtraAreas(coverSf, extraPadSf)
+            : coverSf;
+          const mainRoomsForProduct = padCoverQuestion
+            ? deductCoverSqftFromRooms(roomsForProduct, extraPadSf)
+            : roomsForProduct;
           // Flooring (including boxed LVP and pad) is itemized PER ROOM so the
           // rooms you measured show as builder chips. Trim / other stay bundled.
           // Carton ceil is per room — slightly conservative vs one job-level
@@ -1760,7 +1799,7 @@ export function Questionnaire({
             !floorMapOwnsFlooring &&
             cat !== "trim" &&
             cat !== "other" &&
-            coverRooms.length > 0;
+            mainRoomsForProduct.length > 0;
           const allowAreaMat =
             (areaDerivedMaterialAllowed(fam, p.unit, carpetSystems) ||
               boxedCartonAreaTakeoffAllowed({
@@ -1776,13 +1815,13 @@ export function Questionnaire({
             // Floor-map loop above already emitted this family's rooms.
           } else if (allowAreaMat) {
             if (perRoomFloor) {
-              for (const rm of roomsForProduct) {
+              for (const rm of mainRoomsForProduct) {
                 if (rm.sqft > 0) out.push(matLine(p, { room: rm.name || null, sqft: rm.sqft, lenIn: rm.lenIn, widIn: rm.widIn }));
               }
-            } else if (coverSf > 0) {
+            } else if (mainCoverSf > 0) {
               // Measured area only. Do not turn room L×W into a warehouse cut list —
               // that is the cuts/layout step, and sq ft is not a cut plan.
-              out.push(matLine(p, { sqft: coverSf }));
+              out.push(matLine(p, { sqft: mainCoverSf }));
             }
           } else if (
             !floorMapActive &&
@@ -3274,7 +3313,7 @@ export function Questionnaire({
         (landing.sqft > 0 || (stairOrder?.sqft ?? 0) > 0);
       if (includeJobAdditions) foldedIntoTakeoff = true;
       const cover = isPadOrFoam
-        ? measuredSqft != null && measuredSqft > 0
+        ? measuredSqft != null
           ? measuredSqft
           : measuredSqftForQuestionCover({
               kind: "product",
@@ -3285,6 +3324,7 @@ export function Questionnaire({
               jobFamilies: flooringCtx.families,
             })
         : measuredFor(family, measuredSqft);
+      if (isPadOrFoam && !(cover > 0)) return;
       takeoffs.push(
         computeMaterialTakeoff({
           family,
@@ -3305,12 +3345,36 @@ export function Questionnaire({
       if (!visible[qq.id]) continue;
       const a = answers[qq.id];
       if (a?.kind === "product" && a.product) {
+        const padMain = Boolean(
+          padFoamTakeoffLabel({ key: qq.key, category: a.product.category }),
+        );
+        const extraPadSf = padMain
+          ? extraPadAreaSqft(
+              a.extras,
+              a.product.category || qq.config.category || "",
+              carpetInstallSystemsFromLabels(flooringCtx.answeredCarpetInstall),
+            )
+          : 0;
+        const remainingPadSf =
+          padMain && extraPadSf > 0
+            ? coverSqftAfterExtraAreas(
+                measuredSqftForQuestionCover({
+                  kind: "product",
+                  key: qq.key,
+                  category: a.product.category,
+                  totalSqft,
+                  byFamily: familySqft,
+                  jobFamilies: flooringCtx.families,
+                }),
+                extraPadSf,
+              )
+            : undefined;
         addProduct(
           a.product.label,
           a.product.category,
           a.product.wastePct,
           a.product.sqftPerBox,
-          undefined,
+          remainingPadSf,
           qq.key,
           a.product.unit,
         );
@@ -5620,6 +5684,11 @@ function QuestionBody({
     const stairNow = thisIsFloorTotal
       ? (hsStairMaterialOrder(hsStairPlanFromAnswers(jobAnswers))?.sqft ?? 0)
       : 0;
+    const padCoverQuestion = Boolean(padFoamTakeoffLabel({ key: q.key, category: cat }));
+    const extraPadSf = padCoverQuestion ? extraPadAreaSqft(extras, cat, carpetSystems) : 0;
+    const remainingPadSf = padCoverQuestion
+      ? coverSqftAfterExtraAreas(coverSf, extraPadSf)
+      : coverSf;
     const floorMeasured = coverSf + landingNow.sqft + stairNow;
     const mainAsksCount = extraAsksCountQty({
       family,
@@ -5859,10 +5928,10 @@ function QuestionBody({
                 cat === "underlayment") ? (
               <p className="text-xs text-muted-foreground">{SALESPERSON_COUNT_TBD_HINT}</p>
             ) : q.key === "carpet_pad" || q.key === "hs_underlayment" || cat === "underlayment" ? (
-              coverSf > 0 ? (() => {
+              remainingPadSf > 0 ? (() => {
                 const padTakeoff = computeMaterialTakeoff({
                   family,
-                  measuredSqft: coverSf,
+                  measuredSqft: remainingPadSf,
                   wastePct: p.wastePct.trim() !== "" ? numv(p.wastePct) : 0,
                   sqftPerBox: numv(p.sqftPerBox) > 0 ? numv(p.sqftPerBox) : null,
                   billingUnit: b.measureUnit,
@@ -5914,7 +5983,18 @@ function QuestionBody({
             <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
               {kindLabel} for one area
             </div>
-            <p className="text-xs text-muted-foreground">{SALESPERSON_MEASURED_HINT}</p>
+            <p className="text-xs text-muted-foreground">
+              {SALESPERSON_MEASURED_HINT}
+              {padCoverQuestion
+                ? " Extra area comes out of the original padding so it is not ordered twice."
+                : ""}
+            </p>
+            {padCoverQuestion && extraPadSf > 0 ? (
+              <p className="text-xs tabular-nums text-muted-foreground">
+                Original {showArea(coverSf)} − extra {showArea(extraPadSf)} ={" "}
+                {showArea(remainingPadSf)} remaining
+              </p>
+            ) : null}
             {extras.map((ex) => {
               const extraFam = familyFromCatalogCategory(ex.product?.category || cat);
               const extraNeedsMeasured =
@@ -6331,6 +6411,39 @@ function QuestionBody({
         ),
       }));
     };
+    const productKey = (p: ProductAns | null | undefined) =>
+      ((p?.productId || p?.label || "").trim());
+    const assignGroupProduct = (gid: string, p: ProductAns | null) =>
+      mutate((a) => {
+        const g = a.groups.find((x) => x.id === gid);
+        const prev = defaultWidthFor(productForWidth(a, g ?? newCarpetGroup()));
+        if (a.same !== false && !a.product && p) {
+          return {
+            ...a,
+            same: true,
+            product: p,
+            groups: applyProductWidth(
+              a.groups.map((gg) => ({ ...gg, product: p })),
+              p,
+              prev,
+            ),
+          };
+        }
+        const diverge =
+          a.same !== false &&
+          productKey(p) !== "" &&
+          productKey(a.product) !== "" &&
+          productKey(p) !== productKey(a.product);
+        return {
+          ...a,
+          same: diverge ? false : a.same,
+          groups: a.groups.map((gg) =>
+            gg.id === gid
+              ? { ...gg, product: p, cuts: applyProductWidth([gg], p, prev)[0]!.cuts }
+              : gg,
+          ),
+        };
+      });
     const addCut = (gid: string) =>
       mutate((a) => {
         const g = a.groups.find((x) => x.id === gid);
@@ -6402,13 +6515,22 @@ function QuestionBody({
       return (
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Carpet tile is modular — pick the product. Order is measured area plus waste.
-            Carton count only if coverage is on the product. This is not a roll cut plan.
+            Carpet tile is modular — pick the product, including the color. Order is
+            measured area plus waste. Carton count only if coverage is on the product.
+            This is not a roll cut plan.
           </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-medium">Carpet tile</span>
+            <div className="inline-flex rounded-md border p-0.5">
+              <SegBtn on={same} onClick={() => setSame(true)} label="Same for all rooms" />
+              <SegBtn on={!same} onClick={() => setSame(false)} label="Different per area" />
+            </div>
+          </div>
+          {same ? (
           <ProductPicker
             value={p?.productId ?? ""}
             initialLabel={p?.label ?? ""}
-            label="Which carpet tile?"
+            label="Which carpet tile? (used in every room)"
             defaultCategory="carpet"
             contextKey={q.key}
             fullWidth
@@ -6416,14 +6538,67 @@ function QuestionBody({
             onCreated={(prod) => setProduct(toProductAns(prod))}
             onUseOnce={(input) => setProduct(customToProductAns(input))}
           />
-          {p ? (
+          ) : null}
+          {same && p ? (
             <SellPriceEditor
               p={p}
               unitLabel="sq yd"
               onChange={setProduct}
             />
           ) : null}
-          {p ? (
+          {groups.map((g) => {
+            const linked = !g.unplanned && !!g.sourceRoomId;
+            const room = linked ? floorRooms.find((r) => r.id === g.sourceRoomId) : undefined;
+            const shown = same ? answer.product : g.product;
+            const roomSf = room?.sqft ?? 0;
+            return (
+              <div key={g.id} className="space-y-2 rounded-lg border bg-muted/20 p-3">
+                <p className="text-sm font-semibold uppercase tracking-wide">
+                  {(room?.name || g.area || "Room").trim() || "Room"}
+                </p>
+                {room ? (
+                  <p className="text-xs text-muted-foreground">
+                    Measured: {formatMeasuredRoomReference(room, measureUnit)}
+                  </p>
+                ) : null}
+                <ProductPicker
+                  value={shown?.productId ?? ""}
+                  initialLabel={shown?.label ?? ""}
+                  label="Which carpet tile for this room?"
+                  defaultCategory="carpet"
+                  contextKey={q.key}
+                  fullWidth
+                  onPick={(prod) => assignGroupProduct(g.id, prod ? toProductAns(prod) : null)}
+                  onCreated={(prod) => assignGroupProduct(g.id, toProductAns(prod))}
+                  onUseOnce={(input) => assignGroupProduct(g.id, customToProductAns(input))}
+                />
+                {shown ? (
+                  <SellPriceEditor
+                    p={shown}
+                    unitLabel="sq yd"
+                    onChange={(next) =>
+                      same ? setProduct(next) : patchGroup(g.id, { product: next })
+                    }
+                  />
+                ) : null}
+                {shown && roomSf > 0 ? (
+                  <p className="text-xs text-muted-foreground">
+                    {shown.color ? `Color ${shown.color} · ` : ""}
+                    {formatCompactRunningTakeoff(
+                      computeMaterialTakeoff({
+                        family: "carpet",
+                        measuredSqft: roomSf,
+                        wastePct: shown.wastePct.trim() !== "" ? numv(shown.wastePct) : defWaste,
+                        sqftPerBox: numv(shown.sqftPerBox) > 0 ? numv(shown.sqftPerBox) : null,
+                        carpetSystems,
+                      }),
+                    )}
+                  </p>
+                ) : null}
+              </div>
+            );
+          })}
+          {same && p ? (
             <div className="space-y-2 rounded-md border border-dashed p-2.5">
               <div className="flex flex-wrap items-end gap-3">
                 <div>
@@ -6482,7 +6657,7 @@ function QuestionBody({
       <div className="space-y-3">
         <p className="text-sm text-muted-foreground">
           {floorRooms.length
-            ? "These are the rooms you already measured. Enter the cut for each one. The order comes from the cuts, not from the measured square feet."
+            ? "These are the rooms you already measured. Enter the cut for each one. The order comes from the cuts, not from the measured square feet. Each area can use a different style and color."
             : "Measure the rooms first and they show up here. Add an unplanned cut only for a piece that was not one of those rooms."}
         </p>
 
@@ -6557,6 +6732,7 @@ function QuestionBody({
                   {shown?.label ? (
                     <p className="text-xs">
                       {rollNounCap}: {shown.label}
+                      {shown.color ? ` · Color ${shown.color}` : ""}
                     </p>
                   ) : null}
                 </div>
@@ -6573,59 +6749,23 @@ function QuestionBody({
                   </Button>
                 </div>
               )}
-              {!same ? (
-                <>
-                  <ProductPicker value={g.product?.productId ?? ""} initialLabel={g.product?.label ?? ""} label={`Which ${rollNoun}?`} defaultCategory={q.config.category === "vinyl" ? "vinyl" : "carpet"} contextKey={q.key} fullWidth
-                    onPick={(prod) => {
-                      const p = prod ? toProductAns(prod) : null;
-                      mutate((a) => {
-                        const prev = defaultWidthFor(g.product);
-                        return {
-                          ...a,
-                          groups: a.groups.map((gg) =>
-                            gg.id === g.id
-                              ? { ...gg, product: p, cuts: applyProductWidth([gg], p, prev)[0]!.cuts }
-                              : gg,
-                          ),
-                        };
-                      });
-                    }}
-                    onCreated={(prod) => {
-                      const p = toProductAns(prod);
-                      mutate((a) => {
-                        const prev = defaultWidthFor(g.product);
-                        return {
-                          ...a,
-                          groups: a.groups.map((gg) =>
-                            gg.id === g.id
-                              ? { ...gg, product: p, cuts: applyProductWidth([gg], p, prev)[0]!.cuts }
-                              : gg,
-                          ),
-                        };
-                      });
-                    }}
-                    onUseOnce={(input) => {
-                      const p = customToProductAns(input);
-                      mutate((a) => {
-                        const prev = defaultWidthFor(g.product);
-                        return {
-                          ...a,
-                          groups: a.groups.map((gg) =>
-                            gg.id === g.id
-                              ? { ...gg, product: p, cuts: applyProductWidth([gg], p, prev)[0]!.cuts }
-                              : gg,
-                          ),
-                        };
-                      });
-                    }} />
-                  {g.product ? (
-                    <SellPriceEditor
-                      p={g.product}
-                      unitLabel="sq yd"
-                      onChange={(next) => patchGroup(g.id, { product: next })}
-                    />
-                  ) : null}
-                </>
+              <ProductPicker
+                value={shown?.productId ?? ""}
+                initialLabel={shown?.label ?? ""}
+                label={`Which ${rollNoun} for this area?`}
+                defaultCategory={q.config.category === "vinyl" ? "vinyl" : "carpet"}
+                contextKey={q.key}
+                fullWidth
+                onPick={(prod) => assignGroupProduct(g.id, prod ? toProductAns(prod) : null)}
+                onCreated={(prod) => assignGroupProduct(g.id, toProductAns(prod))}
+                onUseOnce={(input) => assignGroupProduct(g.id, customToProductAns(input))}
+              />
+              {!same && shown ? (
+                <SellPriceEditor
+                  p={shown}
+                  unitLabel="sq yd"
+                  onChange={(next) => patchGroup(g.id, { product: next })}
+                />
               ) : null}
               <div className="space-y-1.5">
                 <p className="text-xs font-medium text-muted-foreground">Cuts</p>

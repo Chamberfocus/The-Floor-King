@@ -67,7 +67,7 @@ export async function getOpsTodayQueues(): Promise<OpsQueue[]> {
 
   const { data: sent } = await supabase
     .from("estimates")
-    .select("id, title, customer_id, customer:customers(full_name, cancelled_at)")
+    .select("id, title, customer_id, customer:customers!customer_id(full_name, cancelled_at)")
     .eq("status", "sent")
     .order("sent_at", { ascending: true })
     .limit(12);
@@ -87,7 +87,7 @@ export async function getOpsTodayQueues(): Promise<OpsQueue[]> {
 
   const { data: approved } = await supabase
     .from("estimates")
-    .select("id, title, customer_id, customer:customers(full_name, cancelled_at)")
+    .select("id, title, customer_id, customer:customers!customer_id(full_name, cancelled_at)")
     .eq("status", "approved")
     .order("updated_at", { ascending: false })
     .limit(24);

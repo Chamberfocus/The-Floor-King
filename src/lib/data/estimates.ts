@@ -139,7 +139,7 @@ export async function listAllEstimates(): Promise<EstimateListRow[]> {
   const supabase = await createClient();
   const { data } = await supabase
     .from("estimates")
-    .select("*, customer:customers(full_name)")
+    .select("*, customer:customers!customer_id(full_name)")
     .order("created_at", { ascending: false });
 
   const rows = (data ?? []) as (Estimate & {
@@ -154,7 +154,7 @@ export async function listAllEstimates(): Promise<EstimateListRow[]> {
 }
 
 const ESTIMATE_LIST_COLUMNS =
-  "id, title, status, sent_at, created_at, tax_rate, accepted_option_id, customer_id, customer:customers(full_name, street, city, assigned_to)";
+  "id, title, status, sent_at, created_at, tax_rate, accepted_option_id, customer_id, customer:customers!customer_id(full_name, street, city, assigned_to)";
 
 /** One page of estimates for the work queue. Reports still use listAllEstimates. */
 export async function listEstimatesQueue(args: {
@@ -182,7 +182,10 @@ export async function listEstimatesQueue(args: {
     }));
 
   const columns = args.mineFor
-    ? ESTIMATE_LIST_COLUMNS.replace("customer:customers(", "customer:customers!inner(")
+    ? ESTIMATE_LIST_COLUMNS.replace(
+        "customers!customer_id(",
+        "customers!customer_id!inner(",
+      )
     : ESTIMATE_LIST_COLUMNS;
 
   let rows: EstimateListRow[] = [];

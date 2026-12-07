@@ -104,7 +104,7 @@ async function sentEstimates(db: Db, role: UserRole, userId: string): Promise<Ho
   if (!found.ids.length) return [];
   const { data, error } = await db
     .from("estimates")
-    .select("id, title, customer:customers(full_name)")
+    .select("id, title, customer:customers!customer_id(full_name)")
     .in("id", found.ids);
   if (error || !data) return [];
   const rows = orderByIds(

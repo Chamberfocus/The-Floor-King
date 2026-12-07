@@ -94,6 +94,40 @@ describe("catalog color and style numbers", () => {
     expect(rankCatalogProducts([other, saga], "refined")[0].id).toBe("saga");
   });
 
+  it("lists colorways of the same style together by color", () => {
+    const linen = {
+      id: "linen",
+      name: "Refined Saga II",
+      style: "Refined Saga II",
+      color: "Linen",
+      category: "carpet",
+      active: true,
+    };
+    const harbor = {
+      id: "harbor",
+      name: "Refined Saga II",
+      style: "Refined Saga II",
+      color: "Harbor",
+      category: "carpet",
+      active: true,
+    };
+    expect(rankCatalogProducts([linen, harbor], "refined saga").map((p) => p.id)).toEqual([
+      "harbor",
+      "linen",
+    ]);
+  });
+
+  it("still names the color when the style already includes it", () => {
+    const detail = catalogPickerDetail({
+      name: "Refined Saga II Linen",
+      style: "Refined Saga II",
+      color: "Linen",
+      sku: "RS-2044",
+    });
+    expect(detail).toContain("Color Linen");
+    expect(detail).toContain("Style # RS-2044");
+  });
+
   it("shows the style number and color number on a picker row", () => {
     const detail = catalogPickerDetail({
       name: "Refined Saga II",
@@ -104,6 +138,7 @@ describe("catalog color and style numbers", () => {
       notes: "Color # 00712",
       categoryLabel: "Carpet",
     });
+    expect(detail).toContain("Color Linen");
     expect(detail).toContain("Style # RS-2044");
     expect(detail).toContain("Color # 00712");
     expect(lineColorFromCatalog("Linen", "Color # 00712")).toBe("Linen · #00712");

@@ -27,7 +27,7 @@ export async function listMyDrafts(): Promise<DraftItem[]> {
   const [est, po, inv] = await Promise.all([
     supabase
       .from("estimates")
-      .select("id, title, updated_at, customer:customers(full_name)")
+      .select("id, title, updated_at, customer:customers!customer_id(full_name)")
       .eq("status", "draft")
       .order("updated_at", { ascending: false }),
     supabase

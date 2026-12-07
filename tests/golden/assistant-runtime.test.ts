@@ -99,7 +99,13 @@ describe("assistantToolSpecs", () => {
 describe("server action module", () => {
   it("does not re-export types (Next would emit a missing runtime binding)", () => {
     const src = readFileSync("src/app/(app)/assistant/actions.ts", "utf8");
-    expect(src).not.toMatch(/export type \{[^}]*AssistantAction/);
+    expect(src).not.toMatch(/export type \{/);
+    expect(src).toMatch(/import type \{ AssistantAction, AssistantChatTurn \}/);
     expect(src).toContain('from "@/lib/assistant-runtime"');
+    const customersImport = readFileSync(
+      "src/app/(app)/customers/import-actions.ts",
+      "utf8",
+    );
+    expect(customersImport).not.toMatch(/export type \{/);
   });
 });

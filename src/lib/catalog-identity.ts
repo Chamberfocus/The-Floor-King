@@ -87,10 +87,15 @@ export function catalogPickerDetail(p: CatalogDetailInput): string {
   push(p.manufacturer);
   push(p.categoryLabel);
   push(p.style);
-  push(p.color);
+  // Color stays on its own even when the style name already contains it —
+  // colorways of one carpet style must be distinguishable in the picker.
+  const color = (p.color ?? "").trim();
+  if (color) parts.push(`Color ${color}`);
   const sku = (p.sku ?? "").trim();
   if (sku) parts.push(`Style # ${sku}`);
   const num = colorNumberFromText(p.notes) ?? colorNumberFromText(p.color);
-  if (num) parts.push(`Color # ${num}`);
+  if (num && !color.toLowerCase().includes(num.toLowerCase())) {
+    parts.push(`Color # ${num}`);
+  }
   return parts.join(" · ");
 }

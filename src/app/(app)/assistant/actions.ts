@@ -17,13 +17,12 @@ import { notifyOnTheWay } from "@/app/(app)/customers/[id]/onway-actions";
 import { createDraftEstimateFromText } from "@/app/(app)/estimates/ai-actions";
 import { listLeadSources } from "@/lib/data/lead-sources";
 import { resolveOrCreateCustomer } from "@/lib/data/customer-resolve";
+import type { AssistantAction, AssistantChatTurn } from "@/lib/assistant-runtime";
 import {
   assistantSystemPrompt,
   assistantToolSpecs,
   pickAssistantLeadSource,
   sanitizeAction,
-  type AssistantAction,
-  type AssistantChatTurn,
 } from "@/lib/assistant-runtime";
 import { runAssistantLookup } from "@/lib/assistant-lookups";
 import { lineSkipsAreaCartonMath } from "@/lib/estimate-calc";

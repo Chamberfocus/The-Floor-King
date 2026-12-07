@@ -18,7 +18,7 @@ import { cn } from "@/lib/utils";
 import { fileToGrid } from "@/lib/pdf-client";
 import type { ClientRow } from "@/lib/extract";
 import { importClients, previewImportClients } from "./import-actions";
-import type { ClassifiedImportRow } from "./import-actions";
+import type { ClassifiedImportRow } from "@/lib/customer-resolve";
 import { ImportClassBadge, ImportClassSummary, classForIndex } from "./import-class-summary";
 
 const FIELDS: { key: keyof ClientRow; label: string; syn: string[] }[] = [

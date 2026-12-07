@@ -69,7 +69,7 @@ describe("Guided Estimate visible helper copy", () => {
       emptyInstallContext(),
     );
     expect(copy).toBe(
-      "Enter each carpet cut using the required length and roll width. Order quantity is calculated from the cuts, not from the room's measured square footage.",
+      "Enter each carpet cut with its length and roll width. Order comes from the cuts, not the room size. Pick a different style and color per area when the rooms do not match.",
     );
   });
 

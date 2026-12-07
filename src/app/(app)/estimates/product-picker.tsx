@@ -582,6 +582,9 @@ export function ProductPicker({
                         onClick={() => choose(p)}
                       >
                         {productLabel(p)}
+                        {(p.color ?? "").trim()
+                          ? ` · Color ${(p.color ?? "").trim()}`
+                          : ""}
                       </button>
                     ))}
                   </div>
@@ -743,6 +746,11 @@ export function ProductPicker({
                             ) : null}
                             <span className="break-words">{productLabel(p)}</span>
                           </span>
+                          {(p.color ?? "").trim() ? (
+                            <span className="mt-0.5 block text-sm font-medium">
+                              Color: {(p.color ?? "").trim()}
+                            </span>
+                          ) : null}
                           {(() => {
                             const detail = catalogPickerDetail({
                               name: p.name,
