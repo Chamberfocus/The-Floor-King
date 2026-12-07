@@ -28,8 +28,6 @@ import {
 import { runAssistantLookup } from "@/lib/assistant-lookups";
 import { lineSkipsAreaCartonMath } from "@/lib/estimate-calc";
 
-export type { AssistantAction, AssistantChatTurn };
-
 function ftIn(inches: number | null): string {
   const n = Number(inches) || 0;
   if (n <= 0) return "";

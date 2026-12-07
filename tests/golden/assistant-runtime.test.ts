@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   assistantToolSpecs,
@@ -92,5 +93,13 @@ describe("assistantToolSpecs", () => {
   it("hides invoice search from crew", () => {
     const names = assistantToolSpecs("crew").map((t) => t.name);
     expect(names).not.toContain("search_invoices");
+  });
+});
+
+describe("server action module", () => {
+  it("does not re-export types (Next would emit a missing runtime binding)", () => {
+    const src = readFileSync("src/app/(app)/assistant/actions.ts", "utf8");
+    expect(src).not.toMatch(/export type \{[^}]*AssistantAction/);
+    expect(src).toContain('from "@/lib/assistant-runtime"');
   });
 });

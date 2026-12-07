@@ -8,9 +8,8 @@ import { cn } from "@/lib/utils";
 import {
   askAssistant,
   runAssistantAction,
-  type AssistantAction,
-  type AssistantChatTurn,
 } from "@/app/(app)/assistant/actions";
+import type { AssistantAction, AssistantChatTurn } from "@/lib/assistant-runtime";
 
 const OFFICE_SUGGESTIONS = [
   "Who owes us money right now?",
