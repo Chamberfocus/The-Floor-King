@@ -7,10 +7,11 @@
  * JOB = operational (never auto-pushed from estimate saves)
  */
 import {
+  customerBill,
   lineTotal,
-  optionTotalsWithDiscount,
   type CalcLine,
 } from "@/lib/estimate-calc";
+import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
 import type {
   Estimate,
   EstimateLineItem,
@@ -326,15 +327,84 @@ export function buildApprovalSnapshotPayload(args: {
   >;
   option: EstimateOption;
   lines: EstimateLineItem[];
+  /** Frozen fuel line. Car allowance and commission are not part of this total. */
+  fuelCharge?: number | null;
 }): ApprovalSnapshotPayload {
   const { estimate, option, lines } = args;
   const sorted = [...lines].sort((a, b) => a.position - b.position);
-  const totals = optionTotalsWithDiscount(
-    sorted as CalcLine[],
-    estimate.tax_rate,
-    estimate.discount_kind,
-    estimate.discount_value,
-  );
+  const bill = customerBill(sorted as CalcLine[], {
+    taxRatePct: estimate.tax_rate,
+    discountKind: estimate.discount_kind,
+    discountValue: estimate.discount_value,
+    fuelCharge: args.fuelCharge ?? 0,
+  });
+  const productLines = sorted.map((l, index) => ({
+    id: l.id,
+    position: l.position,
+    room: l.room,
+    description: l.description,
+    note: l.note,
+    line_type: l.line_type,
+    category: l.category,
+    sqft: l.sqft,
+    length_in: l.length_in,
+    width_in: l.width_in,
+    measure_unit: l.measure_unit,
+    material_rate: l.material_rate,
+    labor_rate: l.labor_rate,
+    installed_rate: l.installed_rate,
+    flat_amount: l.flat_amount,
+    waste_pct: l.waste_pct,
+    product_id: l.product_id,
+    manufacturer: l.manufacturer,
+    style: l.style,
+    color: l.color,
+    item_no: l.item_no,
+    quantity: l.quantity,
+    unit: l.unit,
+    measurements: l.measurements ?? null,
+    line_total: bill.lines[index]?.total ?? lineTotal(l as CalcLine),
+    // Exclusive carpet-tile approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays off carton math. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box
+    // Hard-surface approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft. Wrap / count How many stays off carton math. Do not invent coverage.
+    sqft_per_box: l.sqft_per_box ?? null,
+    roll_width_ft: l.roll_width_ft ?? null,
+    order_as_roll: l.order_as_roll,
+    from_stock: !!l.from_stock,
+    is_fill: !!l.is_fill,
+  }));
+  const snapshotLines =
+    bill.fuel > 0
+      ? [
+          ...productLines,
+          {
+            id: "fuel-charge",
+            position: 100000,
+            room: null,
+            description: FUEL_LINE_LABEL,
+            note: null,
+            line_type: "flat",
+            category: null,
+            sqft: null,
+            length_in: null,
+            width_in: null,
+            measure_unit: "sqft" as const,
+            material_rate: null,
+            labor_rate: null,
+            installed_rate: null,
+            flat_amount: bill.fuel,
+            waste_pct: 0,
+            product_id: null,
+            manufacturer: null,
+            style: null,
+            color: null,
+            item_no: null,
+            quantity: 1,
+            unit: "ea",
+            measurements: null,
+            line_total: bill.fuel,
+          },
+        ]
+      : productLines;
   return {
     schema_version: 1,
     estimate_id: estimate.id,
@@ -349,48 +419,15 @@ export function buildApprovalSnapshotPayload(args: {
       id: option.id,
       name: option.name,
       notes: option.notes,
-      lines: sorted.map((l) => ({
-        id: l.id,
-        position: l.position,
-        room: l.room,
-        description: l.description,
-        note: l.note,
-        line_type: l.line_type,
-        category: l.category,
-        sqft: l.sqft,
-        length_in: l.length_in,
-        width_in: l.width_in,
-        measure_unit: l.measure_unit,
-        material_rate: l.material_rate,
-        labor_rate: l.labor_rate,
-        installed_rate: l.installed_rate,
-        flat_amount: l.flat_amount,
-        waste_pct: l.waste_pct,
-        product_id: l.product_id,
-        manufacturer: l.manufacturer,
-        style: l.style,
-        color: l.color,
-        item_no: l.item_no,
-        quantity: l.quantity,
-        unit: l.unit,
-        measurements: l.measurements ?? null,
-        line_total: lineTotal(l as CalcLine),
-        // Exclusive carpet-tile approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays off carton math. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box
-        // Hard-surface approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft. Wrap / count How many stays off carton math. Do not invent coverage.
-        sqft_per_box: l.sqft_per_box ?? null,
-        roll_width_ft: l.roll_width_ft ?? null,
-        order_as_roll: l.order_as_roll,
-        from_stock: !!l.from_stock,
-        is_fill: !!l.is_fill,
-      })),
+      lines: snapshotLines,
     },
     tax_rate: Number(estimate.tax_rate) || 0,
     discount_kind: estimate.discount_kind === "percent" ? "percent" : "amount",
     discount_value: Number(estimate.discount_value) || 0,
-    discount_amount: totals.discount,
-    subtotal: totals.subtotal,
-    tax_amount: totals.tax,
-    total: totals.total,
+    discount_amount: bill.discount,
+    subtotal: bill.subtotal,
+    tax_amount: bill.tax,
+    total: bill.total,
   };
 }
 

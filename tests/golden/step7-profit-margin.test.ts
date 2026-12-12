@@ -166,11 +166,11 @@ describe("Step 7 — canonical all-in profit", () => {
     expectClose(p.margin, 40);
   });
 
-  it("10–12: gas, car, and commission are memos — they do not change margin", () => {
+  it("10–12: fuel is a memo; car and commission come out of profit", () => {
     const revenue = 10_000;
     const materialBare = 4_000;
     const labor = 2_000;
-    const withMemos = allInProfit({
+    const withCosts = allInProfit({
       revenue,
       materialBare,
       labor,
@@ -187,11 +187,12 @@ describe("Step 7 — canonical all-in profit", () => {
       freightMarkupPct: 5,
     });
     const direct = materialBare * freightMultiplier(5) + labor;
-    expectClose(withMemos.margin, directOnly.margin);
-    expectClose(withMemos.profit, revenue - direct);
-    expectClose(marginPct(revenue, direct), withMemos.margin);
-    expect(withMemos.fuelFee).toBe(50);
-    expect(withMemos.carAllowance).toBe(25);
+    const commission = revenue * 0.03;
+    expect(withCosts.margin).toBeLessThan(directOnly.margin);
+    expectClose(withCosts.profit, revenue - direct - 25 - commission);
+    expect(withCosts.fuelFee).toBe(50);
+    expect(withCosts.carAllowance).toBe(25);
+    expect(withCosts.fuelCharge).toBe(60);
   });
 
   it("13: discount reduces revenue consistently", () => {
@@ -201,13 +202,13 @@ describe("Step 7 — canonical all-in profit", () => {
     expect(withDisc.discount).toBeGreaterThan(0);
   });
 
-  it("14: tax excluded — revenue is pre-tax and includes the bill add", () => {
+  it("14: tax excluded — revenue is pre-tax flooring, fuel aside", () => {
     const p = jobProfit([FIXTURE], OPTS);
     const base = p.subtotal - p.discount;
     // No fuel charge was passed, so salesperson gas is not added.
     expect(p.fuelFee).toBe(0);
-    // The add is rounded to the cent, so revenue matches the flooring base plus that add.
-    expect(p.revenue).toBeCloseTo(base + p.carAllowance + p.commission, 2);
+    expect(p.revenue).toBeCloseTo(base, 2);
+    expect(p.profit).toBeLessThan(p.revenue - (p.material + p.labor));
     const taxWouldBe = p.revenue * 0.08;
     expect(p.revenue).not.toBeCloseTo(p.revenue + taxWouldBe, 5);
   });

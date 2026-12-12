@@ -51,7 +51,7 @@ import {
   depositOnFileFromSummary,
 } from "@/lib/record-action-center";
 import {
-  optionTotalsWithDiscount,
+  customerBill,
   lineTotal,
   lineQty,
   lineOrderQty,
@@ -62,7 +62,6 @@ import { billedQtyToSqft, lineDisplayUnit, normalizeUnit } from "@/lib/units";
 import { padRollCount } from "@/lib/job-scope";
 import { computeMaterialTakeoff, orderWastePhrase } from "@/lib/flooring-knowledge";
 import { jobProfit } from "@/lib/job-profit";
-import { computeBillRecovery, presentCustomerBill } from "@/lib/bill-recovery";
 import { parseProjectDetails, projectDetailsShown } from "@/lib/customer-scope";
 import { formatMoney, formatDate, formatDateTime, docRef } from "@/lib/format";
 import { estimateViewLabel } from "@/lib/estimate-client-response";
@@ -219,25 +218,13 @@ export default async function EstimatePage({
     commissionOverridePct: estimate.commission_override_pct,
     commissionOverrideAmount: estimate.commission_override_amount,
   };
-  const totalsFor = (o: EstimateOption) => {
-    const lines = o.line_items ?? [];
-    const flooring = optionTotalsWithDiscount(
-      lines,
-      estimate.tax_rate,
-      estimate.discount_kind,
-      estimate.discount_value,
-    );
-    const recovery = computeBillRecovery(
-      flooring.subtotal - flooring.discount,
-      billSettings,
-    );
-    return presentCustomerBill({
-      lineTotals: lines.map((l) => lineTotal(l)),
-      discount: flooring.discount,
+  const totalsFor = (o: EstimateOption) =>
+    customerBill(o.line_items ?? [], {
       taxRatePct: estimate.tax_rate,
-      added: recovery.added,
+      discountKind: estimate.discount_kind,
+      discountValue: estimate.discount_value,
+      fuelCharge: billSettings.fuelCharge,
     });
-  };
 
   // Owner-only internal profit: canonical jobProfit (same as builder / invoice).
   // Never shown to the customer (this whole page is staff-facing; the customer's
@@ -896,7 +883,7 @@ export default async function EstimatePage({
                           </div>
                         </div>
                         <div className="shrink-0 font-medium">
-                          {formatMoney(totals.lineTotals[lineIndex] ?? lineTotal(l))}
+                          {formatMoney(totals.lines[lineIndex]?.total ?? lineTotal(l))}
                         </div>
                       </div>
                     ))}
@@ -905,8 +892,14 @@ export default async function EstimatePage({
                   <div className="ml-auto mt-3 w-full max-w-xs space-y-1 border-t pt-3 text-sm">
                     <div className="flex justify-between text-muted-foreground">
                       <span>Subtotal</span>
-                      <span>{formatMoney(totals.subtotal)}</span>
+                      <span>{formatMoney(totals.subtotal - totals.fuel)}</span>
                     </div>
+                    {totals.fuel > 0 ? (
+                      <div className="flex justify-between text-muted-foreground">
+                        <span>Fuel charge</span>
+                        <span>{formatMoney(totals.fuel)}</span>
+                      </div>
+                    ) : null}
                     {totals.discount > 0 ? (
                       <div className="flex justify-between text-emerald-700 dark:text-emerald-400">
                         <span>Discount</span>
@@ -923,8 +916,8 @@ export default async function EstimatePage({
                     </div>
                   </div>
 
-                  {/* Owner-only profit — fuel charge (in the price) + our cost,
-                      gas, car allowance, commission → true profit. Internal. */}
+                  {/* Owner-only profit. Fuel is in the total. Car allowance and
+                      commission are internal costs. */}
                   {(() => {
                     const p = profitFor(option);
                     if (!p) return null;
@@ -962,22 +955,22 @@ export default async function EstimatePage({
                         ) : null}
                         {p.carAllowance > 0 ? (
                           <div className="flex justify-between text-muted-foreground">
-                            <span>Car allowance (on the bill)</span>
+                            <span>Car allowance (internal cost)</span>
                             <span className="tabular-nums">{formatMoney(p.carAllowance)}</span>
                           </div>
                         ) : null}
                         {p.commission > 0 || p.commissionOverridden ? (
                           <div className="flex justify-between text-muted-foreground">
                             <span>
-                              Commission ({p.commissionPct.toFixed(2)}%) on the bill
+                              Commission ({p.commissionPct.toFixed(2)}%) internal cost
                               {p.commissionOverridden ? " · manual" : ""}
                             </span>
                             <span className="tabular-nums">{formatMoney(p.commission)}</span>
                           </div>
                         ) : null}
                         <p className="text-[11px] text-muted-foreground">
-                          Gas, car allowance, and commission are in the total above.
-                          They are not taken out of profit. The salesperson&apos;s
+                          Fuel is its own line in the total above. Car allowance
+                          and commission come out of profit. The salesperson&apos;s
                           gas is paid from the fuel charge.
                         </p>
                         <div className="mt-1 flex justify-between border-t pt-1 font-semibold">

@@ -2,7 +2,7 @@ import {
   lineTotal,
   lineCost,
   optionCostTotals,
-  discountAmount,
+  customerBill,
   num,
   type CalcLine,
 } from "@/lib/estimate-calc";
@@ -10,35 +10,33 @@ import {
   resolveCommission,
   type CommissionOverrideKind,
 } from "@/lib/estimate-commission";
-import { computeBillRecovery } from "@/lib/bill-recovery";
 
 /**
  * THE profit calculation. One definition, used by every screen that shows a
  * margin — the live builder, the saved estimate, the invoice, job costing.
  *
- * Direct cost is freighted material plus labor. Gas, the car allowance, and
- * commission are added to the customer bill (see bill-recovery) and are not
- * subtracted here. The salesperson's gas is a share of the fuel charge, not
- * a job cost, so it does not lower the margin.
+ * Revenue is the flooring sale after discount, plus the fuel line. Car
+ * allowance and commission are internal costs, so they come out of profit.
+ * The salesperson's gas is a share of the fuel charge, not a second cost.
  */
 export interface ProfitInputs {
   /** Freight & fees markup on material cost, as a percent (org settings). */
   freightMarkupPct?: number | string | null;
   /**
-   * Gas added to the customer bill (business_settings.job_fuel_charge).
-   * `jobProfit` folds this into revenue. `allInProfit` only records it —
-   * pass revenue that already includes it.
+   * Fuel line on the customer bill (business_settings.job_fuel_charge).
+   * `jobProfit` adds it to revenue. `allInProfit` only records it — pass
+   * revenue that already includes it.
    */
   fuelCharge?: number | string | null;
   /** Salesperson's share of the gas charge. A payout, not a job cost. */
   fuelFee?: number | string | null;
-  /** Fleet upkeep added to the customer bill. Not a job cost. */
+  /** Fleet upkeep. An internal cost, not part of the customer price. */
   carAllowance?: number | string | null;
-  /** Commission percent of the flooring sale, added to the bill. */
+  /** Commission percent of the flooring sale. An internal cost. */
   commissionPct?: number | string | null;
   /** Per-estimate manual percent. Ignored when `commissionOverrideAmount` is set. */
   commissionOverridePct?: number | string | null;
-  /** Per-estimate manual dollars, added to the bill. */
+  /** Per-estimate manual dollars. An internal cost, not added to the bill. */
   commissionOverrideAmount?: number | string | null;
 }
 
@@ -52,7 +50,7 @@ export interface ProfitResult {
   labor: number;
   /** material + labor. */
   cost: number;
-  /** Gas added to the bill. */
+  /** Fuel line included in revenue. */
   fuelCharge: number;
   /** Salesperson's share of that gas. Not subtracted from profit. */
   fuelFee: number;
@@ -62,7 +60,7 @@ export interface ProfitResult {
   /** True when this estimate's commission is a manual override, not org default. */
   commissionOverridden: boolean;
   commissionKind: CommissionOverrideKind;
-  /** revenue − direct cost. Gas, car allowance, and commission stay in revenue. */
+  /** revenue − material − labor − car allowance − commission. */
   profit: number;
   /** profit ÷ revenue, as a percent. Zero revenue ⇒ 0. */
   margin: number;
@@ -90,8 +88,6 @@ export function allInProfit(
   const freightMult = 1 + num(args.freightMarkupPct) / 100;
   const material = (Number(args.materialBare) || 0) * freightMult;
   const labor = Number(args.labor) || 0;
-  const cost = material + labor;
-
   const hasRevenue = revenue > 0;
   const fuelCharge = hasRevenue ? num(args.fuelCharge) : 0;
   // Salesperson gas is a share of the fuel charge when that charge is known.
@@ -101,13 +97,20 @@ export function allInProfit(
       ? Math.min(Math.max(0, num(args.fuelFee)), fuelCharge)
       : Math.max(0, num(args.fuelFee))
     : 0;
-  const carAllowance = hasRevenue ? num(args.carAllowance) : 0;
-  const resolved = resolveCommission(revenue, {
-    defaultPct: args.commissionPct,
-    overridePct: args.commissionOverridePct,
-    overrideAmount: args.commissionOverrideAmount,
-  });
-
+  const carAllowance = hasRevenue ? Math.max(0, num(args.carAllowance)) : 0;
+  const resolved = hasRevenue
+    ? resolveCommission(revenue, {
+        defaultPct: args.commissionPct,
+        overridePct: args.commissionOverridePct,
+        overrideAmount: args.commissionOverrideAmount,
+      })
+    : {
+        commission: 0,
+        commissionPct: 0,
+        kind: "none" as const,
+        overridden: false,
+      };
+  const cost = material + labor + carAllowance + resolved.commission;
   const profit = revenue - cost;
   const subtotal = args.subtotal ?? revenue;
   const discount = args.discount ?? 0;
@@ -138,54 +141,70 @@ export function jobProfit(
     discountValue?: number | string | null;
   } & ProfitInputs = {},
 ): ProfitResult {
-  const subtotal = lines.reduce((sum, l) => sum + lineTotal(l), 0);
-  const discount = discountAmount(subtotal, opts.discountKind, opts.discountValue);
-  // A discount is a real price cut, so it comes off before the bill add.
-  const base = subtotal - discount;
-  const recovery = computeBillRecovery(base, {
+  const bill = customerBill(lines, {
+    discountKind: opts.discountKind,
+    discountValue: opts.discountValue,
+    taxRatePct: 0,
     fuelCharge: opts.fuelCharge,
-    salespersonGas: opts.fuelFee,
-    carAllowance: opts.carAllowance,
-    commissionPct: opts.commissionPct,
-    commissionOverridePct: opts.commissionOverridePct,
-    commissionOverrideAmount: opts.commissionOverrideAmount,
   });
+  const subtotal = Math.round((bill.subtotal - bill.fuel) * 100) / 100;
+  const discount = bill.discount;
+  const revenue = Math.round((bill.subtotal - bill.discount) * 100) / 100;
+  const flooringBase = Math.max(0, Math.round((revenue - bill.fuel) * 100) / 100);
+  const resolved =
+    flooringBase > 0
+      ? resolveCommission(flooringBase, {
+          defaultPct: opts.commissionPct,
+          overridePct: opts.commissionOverridePct,
+          overrideAmount: opts.commissionOverrideAmount,
+        })
+      : {
+          commission: 0,
+          commissionPct: 0,
+          kind: "none" as const,
+          overridden: false,
+        };
+  const fuelCharge = bill.fuel;
+  const salespersonGas =
+    fuelCharge > 0
+      ? Math.min(Math.max(0, num(opts.fuelFee)), fuelCharge)
+      : 0;
+  const carAllowance = revenue > 0 ? Math.max(0, num(opts.carAllowance)) : 0;
 
   // optionCostTotals already applies quantity, waste, the flat-line rule, and
   // the labor-line rule. Reusing it is the whole point — a second split here is
   // how the two definitions diverged in the first place.
   const ct = optionCostTotals(lines);
   const result = allInProfit({
-    revenue: recovery.customerRevenue,
+    revenue,
     subtotal,
     discount,
     materialBare: ct.material,
     labor: ct.labor,
     freightMarkupPct: opts.freightMarkupPct,
-    fuelCharge: recovery.fuelCharge,
-    fuelFee: recovery.salespersonGas,
-    carAllowance: recovery.carAllowance,
-    // Lock the memo to the commission that was added on the flooring sale,
-    // not a second percent of the already-increased bill.
-    commissionOverrideAmount: recovery.commission,
-    commissionPct: recovery.commissionPct,
+    fuelCharge,
+    fuelFee: salespersonGas,
+    carAllowance,
+    // Commission is a percent of the flooring sale, not of revenue that
+    // already includes the fuel line.
+    commissionOverrideAmount: resolved.commission,
+    commissionPct: resolved.commissionPct,
   });
   return {
     ...result,
-    commission: recovery.commission,
-    commissionPct: recovery.commissionPct,
-    commissionOverridden: recovery.commissionOverridden,
-    commissionKind: recovery.commissionKind,
+    commission: resolved.commission,
+    commissionPct: resolved.commissionPct,
+    commissionOverridden: resolved.overridden,
+    commissionKind: resolved.kind,
   };
 }
 
 /**
  * A single line's margin, on the same cost basis as the job (freight included).
  *
- * Gas, car allowance, and commission are added to the job bill, not to a
- * single line, so a line can still read the flooring margin while the job
- * reads the margin on the higher customer total. `marginShortfall` names
- * lines priced under the flooring target.
+ * Fuel, car allowance, and commission sit on the job, not on one line, so a
+ * line still reads the flooring margin. `marginShortfall` names lines priced
+ * under the flooring target.
  */
 export function lineMargin(
   line: CalcLine,

@@ -547,11 +547,7 @@ describe("decimals, zeros, edge cases", () => {
     });
   });
 
-  /**
-   * estimate-calc does NOT round money to cents — it returns full IEEE floats.
-   * Cent rounding lives at display / invoice-create boundaries. Lock that fact.
-   */
-  it("does not silently round option tax to cents", () => {
+  it("rounds option tax to the cent", () => {
     const lines: CalcLine[] = [
       {
         line_type: "flat",
@@ -559,23 +555,24 @@ describe("decimals, zeros, edge cases", () => {
       },
     ];
     const t = optionTotals(lines, 7.5);
-    // 33.33 × 0.075 = 2.49975 (not 2.50)
-    expect(t.tax).toBeCloseTo(2.49975, 10);
-    expect(t.total).toBeCloseTo(35.82975, 10);
+    // 33.33 × 0.075 = 2.49975, rounded to 2.50
+    expect(t.tax).toBe(2.5);
+    expect(t.total).toBe(35.83);
   });
 });
 
 describe("jobProfit — all-in margin (canonical profit definition)", () => {
   const lines: CalcLine[] = [carpet360sqft10waste, bagsLeveler];
 
-  it("adds gas, car allowance, and commission to revenue and does not deduct them", () => {
+  it("puts fuel in revenue and car and commission in cost", () => {
     // subtotal = 1320 + 160 = 1480
     // discount $100 → flooring base 1380
     // fuel charge 60, salesperson gas min(50, 60) = 50 (a payout, not a cost)
     // car 15; commission 5% of 1380 = 69
-    // customer revenue = 1380 + 60 + 15 + 69 = 1524
+    // customer revenue = 1380 + 60 = 1440
     // material cost = 880 + 120 = 1000; × 1.05 freight = 1050
-    // profit = 1524 − 1050 = 474
+    // cost = 1050 + 15 + 69 = 1134
+    // profit = 1440 − 1134 = 306
     const p = jobProfit(lines, {
       discountKind: "amount",
       discountValue: 100,
@@ -587,16 +584,16 @@ describe("jobProfit — all-in margin (canonical profit definition)", () => {
     });
     expectMoney(p.subtotal, 1480);
     expectMoney(p.discount, 100);
-    expectMoney(p.revenue, 1524);
+    expectMoney(p.revenue, 1440);
     expectMoney(p.material, 1050);
     expectMoney(p.labor, 0);
-    expectMoney(p.cost, 1050);
+    expectMoney(p.cost, 1134);
     expectMoney(p.fuelCharge, 60);
     expectMoney(p.fuelFee, 50);
     expectMoney(p.carAllowance, 15);
     expectMoney(p.commission, 69);
-    expectMoney(p.profit, 474);
-    expect(p.margin).toBeCloseTo((474 / 1524) * 100, 10);
+    expectMoney(p.profit, 306);
+    expect(p.margin).toBeCloseTo((306 / 1440) * 100, 10);
   });
 
   it("skips job-level fees when revenue is 0", () => {

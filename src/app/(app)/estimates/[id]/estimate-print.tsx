@@ -19,8 +19,9 @@ import {
 } from "@/components/customer-document";
 import { DocumentActions } from "@/components/document-actions";
 import { customerDocFileName, groupPricedLinesByRoom } from "@/lib/customer-document";
-import { optionTotalsWithDiscount, lineTotal } from "@/lib/estimate-calc";
-import { computeBillRecovery, presentCustomerBill, type BillRecoverySettings } from "@/lib/bill-recovery";
+import { customerBill, lineTotal } from "@/lib/estimate-calc";
+import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
+import { type BillRecoverySettings } from "@/lib/bill-recovery";
 import { docRef } from "@/lib/format";
 import { formatMoney, formatDate } from "@/lib/format";
 import { PRODUCT_CATEGORY_LABELS } from "@/lib/types";
@@ -226,7 +227,7 @@ export function EstimatePrintDoc({
   } | null;
   /** On-screen document preview: show the doc as a white sheet (not print-only). */
   preview?: boolean;
-  /** Buried into the line prices. Never itemized on this copy. */
+  /** Fuel charge shown as its own line. Internal costs stay off this copy. */
   billSettings?: BillRecoverySettings | null;
 }) {
   const options = estimate.options ?? [];
@@ -237,29 +238,20 @@ export function EstimatePrintDoc({
   const chosen =
     options.find((o) => o.id === estimate.accepted_option_id) ?? options[0] ?? null;
   const lines = chosen?.line_items ?? [];
-  const flooringTotals = optionTotalsWithDiscount(
-    lines,
-    estimate.tax_rate,
-    estimate.discount_kind,
-    estimate.discount_value,
-  );
-  const recovery = computeBillRecovery(
-    flooringTotals.subtotal - flooringTotals.discount,
-    billSettings ?? {},
-  );
-  const presented = presentCustomerBill({
-    lineTotals: lines.map((l) => lineTotal(l)),
-    discount: flooringTotals.discount,
+  const bill = customerBill(lines, {
     taxRatePct: estimate.tax_rate,
-    added: recovery.added,
+    discountKind: estimate.discount_kind,
+    discountValue: estimate.discount_value,
+    fuelCharge: billSettings?.fuelCharge,
   });
   const totals = {
-    subtotal: presented.subtotal,
-    discount: presented.discount,
-    tax: presented.tax,
-    total: presented.total,
+    subtotal: bill.subtotal,
+    discount: bill.discount,
+    tax: bill.tax,
+    total: bill.total,
+    fuel: bill.fuel,
   };
-  const shownLineAmount = (index: number) => presented.lineTotals[index] ?? 0;
+  const shownLineAmount = (index: number) => bill.lines[index]?.total ?? 0;
   // "Itemized" prices each line; otherwise one lump sum. Firewall-safe either way
   // (no sq ft / quantities / unit costs / margins / carpet cuts).
   const itemized = estimate.presentation !== "summary";
@@ -358,14 +350,17 @@ export function EstimatePrintDoc({
     : "";
   const showSite = !!siteText && siteText !== custAddr;
   const scope = buildCustomerScope(lines, description);
-  const pricedGroups = groupPricedLinesByRoom(
-    lines.map((l, i) => ({
+  const pricedGroups = groupPricedLinesByRoom([
+    ...lines.map((l, i) => ({
       room: l.room,
       label: customerLineLabel(l),
       note: customerFacingLineNote(l.note),
       amount: shownLineAmount(i),
     })),
-  );
+    ...(totals.fuel > 0
+      ? [{ room: "", label: FUEL_LINE_LABEL, note: "", amount: totals.fuel }]
+      : []),
+  ]);
   const meta = [
     { label: "Date", value: formatDate(estimate.created_at) },
     estimate.valid_until

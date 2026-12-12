@@ -21,13 +21,10 @@ import {
   assessInvoiceCommercialGate,
   INVOICE_REQUIRES_APPROVAL_SNAPSHOT_MESSAGE,
 } from "@/lib/estimate-approval";
-import { buildInvoiceItemsFromApprovalSnapshot } from "@/lib/invoice-from-approval";
 import {
-  addedShareForSelection,
-  buryAddedOnExtendedPrices,
-  computeBillRecovery,
-} from "@/lib/bill-recovery";
-import { loadBillSettingsForEstimate } from "@/lib/data/bill-settings";
+  buildInvoiceItemsFromApprovalSnapshot,
+  withFrozenFuelLine,
+} from "@/lib/invoice-from-approval";
 import {
   invoiceCommercialEditBlocked,
   invoiceCoverageTotal,
@@ -436,19 +433,11 @@ async function createEstimateDerivedInvoice(args: {
   } catch {
     commercialCredits = 0;
   }
-  const billSettings = await loadBillSettingsForEstimate(estimateId);
-  const flooringBase = Math.max(
-    0,
-    (Number(snap.payload.subtotal) || 0) -
-      (Number(snap.payload.discount_amount) || 0),
-  );
-  const recovery = computeBillRecovery(flooringBase, billSettings);
   const fullPreview = buildInvoiceItemsFromApprovalSnapshot({
     invoiceId: "pending",
     payload: snap.payload,
   });
-  const buriedFull = buryAddedOnExtendedPrices(fullPreview.items, recovery.added);
-  const approvedTotal = invoiceCoverageTotal(buriedFull, fullPreview.taxRate);
+  const approvedTotal = invoiceCoverageTotal(fullPreview.items, fullPreview.taxRate);
   const plan = planEstimateInvoiceCreation({
     approvedTotal,
     existing: coverage,
@@ -816,18 +805,7 @@ async function createEstimateDerivedInvoice(args: {
           ? selectedLineIds
           : null,
     }).items;
-    const positive = built.reduce((sum, it) => {
-      const ext = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
-      return sum + (ext > 0 ? ext : 0);
-    }, 0);
-    const fullSub = snap.payload.option.lines.reduce(
-      (sum, line) => sum + (Number(line.line_total) || 0),
-      0,
-    );
-    items = buryAddedOnExtendedPrices(
-      built,
-      addedShareForSelection(fullSub, positive, recovery.added),
-    );
+    items = withFrozenFuelLine(built, snap.payload, invoice.id);
   }
 
   if (items.length) await supabase.from("invoice_items").insert(items);

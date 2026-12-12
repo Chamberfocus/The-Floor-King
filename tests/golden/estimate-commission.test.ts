@@ -4,7 +4,7 @@
  * Org default remains business_settings.job_commission_pct (% of pre-tax sale).
  * Manual percent or dollars persist independently of unrelated line edits.
  * The flooring line price (lineTotal) is unchanged by commission.
- * Commission is added on top of that price, so the customer total moves with it.
+ * Commission is an internal cost, so the customer total stays put and profit falls.
  */
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
@@ -121,8 +121,8 @@ describe("resolveCommission — auto vs override", () => {
   });
 });
 
-describe("jobProfit — commission is added to the customer bill", () => {
-  it("flooring line price stays put; the override changes what the customer pays", () => {
+describe("jobProfit — commission is an internal cost", () => {
+  it("flooring line price and customer total stay put; the override lowers profit", () => {
     const auto = jobProfit([LINE], { commissionPct: 3.5 });
     const manual = jobProfit([LINE], {
       commissionPct: 3.5,
@@ -130,11 +130,10 @@ describe("jobProfit — commission is added to the customer bill", () => {
     });
     expectClose(lineTotal(LINE), 700);
     expectClose(auto.subtotal, manual.subtotal);
-    expect(manual.revenue).toBeGreaterThan(auto.revenue);
-    expectClose(manual.revenue, manual.subtotal + 200);
-    expectClose(auto.revenue, auto.subtotal + auto.commission);
-    expect(manual.profit).toBeGreaterThan(auto.profit);
-    expectClose(manual.cost, auto.cost);
+    expectClose(manual.revenue, auto.revenue);
+    expectClose(manual.revenue, manual.subtotal);
+    expect(manual.cost).toBeGreaterThan(auto.cost);
+    expect(manual.profit).toBeLessThan(auto.profit);
     expect(manual.commissionOverridden).toBe(true);
     expect(auto.commissionOverridden).toBe(false);
   });
@@ -151,9 +150,9 @@ describe("jobProfit — commission is added to the customer bill", () => {
     });
     expectClose(pct.subtotal, 1400);
     expectClose(pct.commission, 56);
-    expectClose(pct.revenue, 1456);
+    expectClose(pct.revenue, 1400);
     expectClose(amt.commission, 50);
-    expectClose(amt.revenue, 1450);
+    expectClose(amt.revenue, 1400);
   });
 
   it("allInProfit and jobProfit agree on an amount override", () => {

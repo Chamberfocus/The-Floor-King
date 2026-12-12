@@ -1,6 +1,6 @@
 /**
- * Gas, car allowance, and commission are added to the customer bill.
- * The salesperson's gas is a share of the fuel charge, not a second cost.
+ * Fuel is the only customer-facing add. Car allowance and commission are
+ * internal costs. The salesperson's gas is a share of the fuel charge.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -18,7 +18,7 @@ import {
 } from "@/lib/flooring-knowledge";
 
 describe("bill recovery", () => {
-  it("adds fuel, car, and commission on the flooring sale and caps salesperson gas", () => {
+  it("adds only the fuel line to customer revenue and still records car and commission", () => {
     const r = computeBillRecovery(1380, {
       fuelCharge: 60,
       salespersonGas: 50,
@@ -29,8 +29,8 @@ describe("bill recovery", () => {
     expect(r.salespersonGas).toBe(50);
     expect(r.carAllowance).toBe(110);
     expect(r.commission).toBeCloseTo(1380 * 0.035, 10);
-    expect(r.customerRevenue).toBeCloseTo(1380 + 60 + 110 + 1380 * 0.035, 10);
-    expect(r.added).toBeCloseTo(r.customerRevenue - 1380, 10);
+    expect(r.customerRevenue).toBeCloseTo(1380 + 60, 10);
+    expect(r.added).toBe(60);
   });
 
   it("pays salesperson gas only out of the fuel charge", () => {
@@ -46,7 +46,7 @@ describe("bill recovery", () => {
   it("solves the flooring base that lands on a typed customer total", () => {
     const settings = { fuelCharge: 60, carAllowance: 15, commissionPct: 5 };
     const base = flooringBaseForCustomerTotal(1524, settings);
-    expect(base).toBeCloseTo(1380, 10);
+    expect(base).toBeCloseTo(1464, 10);
     expect(computeBillRecovery(base, settings).customerRevenue).toBeCloseTo(1524, 2);
   });
 
@@ -57,17 +57,17 @@ describe("bill recovery", () => {
     expect(spread[0]).toBeGreaterThan(100);
   });
 
-  it("buries the add in line prices and taxes the higher total", () => {
+  it("does not bury an add into line prices", () => {
     const bill = presentCustomerBill({
       lineTotals: [800, 200],
       discount: 0,
       taxRatePct: 8,
       added: 100,
     });
-    expect(bill.lineTotals.reduce((s, n) => s + n, 0)).toBeCloseTo(1100, 10);
-    expect(bill.subtotal).toBeCloseTo(1100, 10);
-    expect(bill.tax).toBeCloseTo(88, 10);
-    expect(bill.total).toBeCloseTo(1188, 10);
+    expect(bill.lineTotals).toEqual([800, 200]);
+    expect(bill.subtotal).toBe(1000);
+    expect(bill.tax).toBe(80);
+    expect(bill.total).toBe(1080);
   });
 
   it("gives a partial invoice only its share of the add", () => {
@@ -80,7 +80,7 @@ describe("bill recovery", () => {
       ],
       share,
     );
-    expect(items[0].quantity * items[0].rate).toBeCloseTo(220, 10);
+    expect(items[0].quantity * items[0].rate).toBeCloseTo(200, 10);
     expect(items[1].rate).toBe(-40);
   });
 });

@@ -62,7 +62,7 @@ export default async function FinancialsPage({
     {
       label: "Fuel / car / comm.",
       value: summary.jobOverhead,
-      hint: "Added to the bill on this period's jobs — not taken out of net",
+      hint: "Fuel, car allowance, and commission recorded on this period's jobs. Not taken out of cash net.",
     },
     {
       label: "Net cash",
@@ -235,19 +235,19 @@ export default async function FinancialsPage({
                       </div>
                       {j.fuelCost > 0 ? (
                         <div>
-                          <div className="text-xs text-muted-foreground">Fuel (on the bill)</div>
+                          <div className="text-xs text-muted-foreground">Salesperson gas</div>
                           <div className="font-medium">{formatMoney(j.fuelCost)}</div>
                         </div>
                       ) : null}
                       {j.carCost > 0 ? (
                         <div>
-                          <div className="text-xs text-muted-foreground">Car allowance (on the bill)</div>
+                          <div className="text-xs text-muted-foreground">Car allowance (internal cost)</div>
                           <div className="font-medium">{formatMoney(j.carCost)}</div>
                         </div>
                       ) : null}
                       {j.commissionCost > 0 ? (
                         <div>
-                          <div className="text-xs text-muted-foreground">Commission (on the bill)</div>
+                          <div className="text-xs text-muted-foreground">Commission (internal cost)</div>
                           <div className="font-medium">{formatMoney(j.commissionCost)}</div>
                         </div>
                       ) : null}

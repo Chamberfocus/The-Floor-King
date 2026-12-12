@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { fetchAll } from "@/lib/supabase/paginate";
-import { optionTotalsWithDiscount } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import { effectiveInvoiceBalance, activeApplicationsTotal } from "@/lib/credit-ar";
 import { activePaymentsTotal } from "@/lib/payment-safety";
 import { loadInvoiceArReductions } from "@/lib/data/invoices";
@@ -186,14 +187,17 @@ export async function getCustomerHistory(
 
   const events: HistoryEvent[] = [];
 
+  const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
   for (const e of ests ?? []) {
-    // The estimate's value: its first option, discounted and taxed — the number
-    // the customer was actually shown.
+    // The estimate's value: quantity × rate, plus the fuel line, discount, and tax.
     const optIds = optsByEstimate.get(e.id as string) ?? [];
     const first = optIds.length ? (linesByOption.get(optIds[0]) ?? []) : [];
-    const t = optionTotalsWithDiscount(
-      first, e.tax_rate as number, e.discount_kind as string, e.discount_value as number,
-    );
+    const t = customerBill(first, {
+      taxRatePct: e.tax_rate as number,
+      discountKind: e.discount_kind as string,
+      discountValue: e.discount_value as number,
+      fuelCharge,
+    });
     const sa = (e.service_address_id as string | null) ?? null;
     events.push({
       kind: "estimate",

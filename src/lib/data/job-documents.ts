@@ -5,7 +5,8 @@ import { getJobSatisfaction } from "./jobs";
 import { getMeasurementDocuments } from "./documents";
 import { getProfileNames } from "./customers";
 import { buildJobScope } from "@/lib/job-scope";
-import { optionTotals } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import { poTotal } from "@/lib/po-calc";
 import { formatMoney } from "@/lib/format";
 import { paymentChoiceLabel } from "@/lib/signoff-sheet";
@@ -112,8 +113,14 @@ export async function listJobDocuments(
     const opts = estimate.options ?? [];
     const acc =
       opts.find((o) => o.id === estimate.accepted_option_id) ?? opts[0] ?? null;
+    const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
     jobTotal = acc
-      ? optionTotals(acc.line_items ?? [], estimate.tax_rate ?? 0).total
+      ? customerBill(acc.line_items ?? [], {
+          taxRatePct: estimate.tax_rate ?? 0,
+          discountKind: estimate.discount_kind,
+          discountValue: estimate.discount_value,
+          fuelCharge,
+        }).total
       : null;
     estimates.push({
       key: `est-${estimate.id}`,

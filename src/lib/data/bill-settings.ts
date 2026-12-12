@@ -7,6 +7,24 @@
 import "server-only";
 import type { BillRecoverySettings } from "@/lib/bill-recovery";
 
+/** Org fuel charge. The portal cannot read business_settings on its own session. */
+export async function loadFuelCharge(): Promise<number> {
+  const { createAdminClient } = await import("@/lib/supabase/admin");
+  const { getBusinessSettings } = await import("@/lib/data/business-settings");
+  try {
+    const admin = createAdminClient();
+    const { data } = await admin
+      .from("business_settings")
+      .select("job_fuel_charge")
+      .eq("id", "default")
+      .maybeSingle();
+    return Math.max(0, Number((data as { job_fuel_charge?: number | null } | null)?.job_fuel_charge) || 0);
+  } catch {
+    const defaults = await getBusinessSettings().catch(() => null);
+    return Math.max(0, Number(defaults?.job_fuel_charge) || 0);
+  }
+}
+
 export async function loadBillSettingsForEstimate(
   estimateId: string,
 ): Promise<BillRecoverySettings> {

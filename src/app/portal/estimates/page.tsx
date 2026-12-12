@@ -4,7 +4,8 @@ import { requireProfile } from "@/lib/auth";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { EstimateStatusBadge } from "@/components/estimate-status-badge";
 import { listPortalEstimates } from "@/lib/data/portal-commercial";
-import { optionTotals } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { loadFuelCharge } from "@/lib/data/bill-settings";
 import { formatMoney } from "@/lib/format";
 
 export const metadata: Metadata = { title: "Your estimates" };
@@ -20,7 +21,10 @@ export default async function PortalEstimatesPage() {
       </Card>
     );
   }
-  const estimates = await listPortalEstimates(profile.customer_id);
+  const [estimates, fuelCharge] = await Promise.all([
+    listPortalEstimates(profile.customer_id),
+    loadFuelCharge(),
+  ]);
 
   return (
     <div className="space-y-4">
@@ -46,7 +50,14 @@ export default async function PortalEstimatesPage() {
                 const opt =
                   (e.accepted_option_id && opts.find((o) => o.id === e.accepted_option_id)) ||
                   opts[0];
-                const total = opt ? optionTotals(opt.line_items ?? [], e.tax_rate).total : 0;
+                const total = opt
+                  ? customerBill(opt.line_items ?? [], {
+                      taxRatePct: e.tax_rate,
+                      discountKind: e.discount_kind,
+                      discountValue: e.discount_value,
+                      fuelCharge,
+                    }).total
+                  : 0;
                 const needsResponse = e.status === "sent" || e.status === "changes_requested";
                 return (
                   <li key={e.id} className="flex items-center justify-between gap-3 py-3">

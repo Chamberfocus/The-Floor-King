@@ -6,7 +6,8 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { requireProfile } from "@/lib/auth";
 import { getInvoice, invoiceDisplayTotals } from "@/lib/data/invoices";
 import { getPortalEstimate, getPortalOrgSettings } from "@/lib/data/portal-commercial";
-import { optionTotalsWithDiscount } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { loadFuelCharge } from "@/lib/data/bill-settings";
 import { invoicePayAllowed, quoteDepositAllowed } from "@/lib/portal-pay";
 import { employeePaymentError } from "@/lib/payment-safety";
 import { recomputeInvoiceStatus } from "@/lib/invoice-recompute";
@@ -116,12 +117,12 @@ export async function portalPayQuote(
     estimate.options?.[0] ??
     null;
   if (!chosen) return { error: "That quote has no price yet." };
-  const total = optionTotalsWithDiscount(
-    chosen.line_items ?? [],
-    estimate.tax_rate,
-    estimate.discount_kind,
-    estimate.discount_value,
-  ).total;
+  const total = customerBill(chosen.line_items ?? [], {
+    taxRatePct: estimate.tax_rate,
+    discountKind: estimate.discount_kind,
+    discountValue: estimate.discount_value,
+    fuelCharge: await loadFuelCharge(),
+  }).total;
 
   const admin = createAdminClient();
   const { data: deposits } = await admin
