@@ -17,7 +17,7 @@ export interface BillRecoverySettings {
   fuelCharge?: number | string | null;
   /** Salesperson's share of that gas (business_settings.job_fuel_fee). */
   salespersonGas?: number | string | null;
-  /** Fleet upkeep added to the bill (business_settings.job_car_allowance). */
+  /** Fleet upkeep. An internal cost, not added to the customer price. */
   carAllowance?: number | string | null;
   commissionPct?: number | string | null;
   commissionOverridePct?: number | string | null;

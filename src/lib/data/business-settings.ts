@@ -13,10 +13,10 @@ export const BUSINESS_SETTING_DEFAULTS: BusinessSettings = {
   installer_collects_balance: false,
   notify_staff: true,
   notify_customers: false,
-  job_fuel_charge: 60, // added to the customer bill
+  job_fuel_charge: 60, // its own line on the customer bill
   job_fuel_fee: 50, // of that gas, the salesperson's share — not a cost
-  job_car_allowance: 110, // added to the customer bill
-  job_commission_pct: 3.5, // percent of the flooring sale, added to the bill
+  job_car_allowance: 110, // internal cost, not added to the customer bill
+  job_commission_pct: 3.5, // percent of the flooring sale, an internal cost
   updated_at: "",
 };
 

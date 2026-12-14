@@ -648,6 +648,7 @@ export default async function CustomerPage({
     estimates.find((e) => e.status === "draft") ??
     estimates.find((e) => e.status === "approved") ??
     null;
+  const approvedEstimate = estimates.find((e) => e.status === "approved") ?? null;
   const checklistSlots: Record<string, React.ReactNode> = {
     ...(singleWork
       ? buildChecklistSlots({
@@ -742,18 +743,20 @@ export default async function CustomerPage({
     const signal = estimateSignals.byId.get(e.id);
     const discussionAt =
       signal?.discussion_requested_at ?? e.discussion_requested_at ?? null;
-    return {
-      id: e.id,
-      title: e.title || "Estimate",
-      status: e.status,
-      total: seesMoney && opt
+    const bill =
+      seesMoney && opt
         ? customerBill(lines, {
             taxRatePct: e.tax_rate,
             discountKind: e.discount_kind,
             discountValue: e.discount_value,
             fuelCharge: bizSettings.job_fuel_charge,
-          }).total
-        : null,
+          })
+        : null;
+    return {
+      id: e.id,
+      title: e.title || "Estimate",
+      status: e.status,
+      total: bill ? bill.total : null,
       optionName: opts.length > 1 ? (opt?.name ?? null) : null,
       openedLabel:
         e.sent_at && estimateSignals.viewsAvailable
@@ -766,18 +769,23 @@ export default async function CustomerPage({
             (e as { service_address_id?: string | null }).service_address_id ?? "",
           ) ?? "Account address")
         : null,
-      lines: lines.map((l) => ({
-        id: l.id,
-        label:
-          [
-            l.room,
-            l.description,
-            (l.color ?? "").trim() ? `Color ${(l.color ?? "").trim()}` : null,
-          ]
-            .filter(Boolean)
-            .join(" — ") || "Line item",
-        amount: seesMoney ? lineTotal(l) : null,
-      })),
+      lines: [
+        ...lines.map((l) => ({
+          id: l.id,
+          label:
+            [
+              l.room,
+              l.description,
+              (l.color ?? "").trim() ? `Color ${(l.color ?? "").trim()}` : null,
+            ]
+              .filter(Boolean)
+              .join(" — ") || "Line item",
+          amount: seesMoney ? lineTotal(l) : null,
+        })),
+        ...(bill && bill.fuel > 0
+          ? [{ id: `${e.id}-fuel`, label: "Fuel charge", amount: bill.fuel }]
+          : []),
+      ],
     };
   });
 
@@ -1222,7 +1230,16 @@ export default async function CustomerPage({
                 >
                   <Wrench className="size-3.5" /> New job
                 </Link>
-                {seesMoney ? (
+                {seesMoney && approvedEstimate ? (
+                  <Link
+                    href={`/estimates/${approvedEstimate.id}/invoice`}
+                    data-tour="create-invoice"
+                    className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11")}
+                  >
+                    <Receipt className="size-3.5" /> Invoice from estimate
+                  </Link>
+                ) : null}
+                {seesMoney && !approvedEstimate ? (
                   <form action={createInvoice} data-tour="create-invoice" className="flex flex-col gap-2">
                     <OperationIdempotencyField />
                     <input type="hidden" name="customer_id" value={customer.id} />

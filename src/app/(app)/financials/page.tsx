@@ -60,14 +60,14 @@ export default async function FinancialsPage({
     { label: "Billed", value: summary.billed, hint: "Invoiced in period" },
     { label: "Expenses", value: summary.expenses, hint: "Recorded spend" },
     {
-      label: "Fuel / car / comm.",
+      label: "Car / commission",
       value: summary.jobOverhead,
-      hint: "Fuel, car allowance, and commission recorded on this period's jobs. Not taken out of cash net.",
+      hint: "Car allowance and commission on this period's jobs. Taken out of net.",
     },
     {
       label: "Net cash",
       value: summary.net,
-      hint: "Collected − expenses − POs − crew pay",
+      hint: "Collected − expenses − POs − crew pay − car and commission",
     },
   ];
 
