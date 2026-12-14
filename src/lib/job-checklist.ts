@@ -140,8 +140,10 @@ export function buildChecklist(i: ChecklistInput): ChecklistStep[] {
     {
       key: "build",
       title: "Build the estimate",
-      href: est ? `/estimates/${est.id}/edit` : `/estimates/start?customer=${i.customerId}`,
-      linkLabel: est ? "Open the builder" : "Start an estimate",
+      href: est
+        ? `/estimates/${est.id}/edit`
+        : `/estimates/guided?customer=${i.customerId}`,
+      linkLabel: est ? "Open the builder" : "Estimate completed",
       detail: null,
     },
     {
@@ -300,7 +302,7 @@ export function buildChecklist(i: ChecklistInput): ChecklistStep[] {
   const extras: Record<string, { label: string; href: string }[]> = {
     build: est
       ? [{ label: "Guided questionnaire", href: `/estimates/guided?customer=${i.customerId}` }]
-      : [],
+      : [{ label: "Blank estimate", href: `/estimates/start?customer=${i.customerId}` }],
     send: est ? [{ label: "Customer copy", href: `/estimates/${est.id}?preview=1` }] : [],
     approve: est ? [{ label: "Customer copy", href: `/estimates/${est.id}?preview=1` }] : [],
     order: [{ label: "All purchase orders", href: "/purchase-orders" }],

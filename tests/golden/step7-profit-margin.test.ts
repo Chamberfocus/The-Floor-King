@@ -187,7 +187,8 @@ describe("Step 7 — canonical all-in profit", () => {
       freightMarkupPct: 5,
     });
     const direct = materialBare * freightMultiplier(5) + labor;
-    const commission = revenue * 0.03;
+    // Commission is on the flooring sale. The $60 fuel line is inside revenue.
+    const commission = (revenue - 60) * 0.03;
     expect(withCosts.margin).toBeLessThan(directOnly.margin);
     expectClose(withCosts.profit, revenue - direct - 25 - commission);
     expect(withCosts.fuelFee).toBe(50);

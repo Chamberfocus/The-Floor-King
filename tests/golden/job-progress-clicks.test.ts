@@ -29,7 +29,13 @@ describe("job progress clicks", () => {
     expect(steps.find((step) => step.key === "measure")?.href).toBe(
       "/customers/c1?schedule=estimate#overview",
     );
-    expect(steps.find((step) => step.key === "build")?.href).toBe("/estimates/start?customer=c1");
+    expect(steps.find((step) => step.key === "build")?.href).toBe(
+      "/estimates/guided?customer=c1",
+    );
+    expect(steps.find((step) => step.key === "build")?.linkLabel).toBe("Estimate completed");
+    expect(steps.find((step) => step.key === "build")?.extras[0]?.href).toBe(
+      "/estimates/start?customer=c1",
+    );
     expect(steps.find((step) => step.key === "workorder")?.linkLabel).toBe("Start the estimate");
   });
 

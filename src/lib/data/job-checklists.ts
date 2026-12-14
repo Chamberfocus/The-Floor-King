@@ -29,7 +29,7 @@ import type { Invoice } from "@/lib/types";
  * people nobody had rung. Step one is a claim about a conversation, so only the
  * human channels prove it.
  */
-const CONTACT_ACTIVITY_TYPES = ["note", "call", "text", "email"];
+export const CONTACT_ACTIVITY_TYPES = ["note", "call", "text", "email"] as const;
 
 export interface JobProgress {
   /** Null when the customer has no work order yet — the pre-job steps still

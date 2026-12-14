@@ -81,13 +81,16 @@ export function JobChecklist({
       <ol className="divide-y">
         {steps.map((s, i) => {
           const isDone = s.state === "done";
-          const isOpen = s.state === "current" || s.state === "skipped";
+          const isCurrent = s.state === "current";
+          const isSkipped = s.state === "skipped";
+          const isOpen = isCurrent || isSkipped;
           return (
             <li
               key={s.key}
               className={cn(
                 "flex items-start gap-3 px-4 py-2.5",
-                isOpen && "bg-muted/40",
+                isCurrent && "bg-primary/5",
+                isSkipped && "bg-amber-50 dark:bg-amber-950/30",
               )}
             >
               <span
@@ -131,7 +134,13 @@ export function JobChecklist({
                   </span>
                 ) : (
                   <span className="mt-0.5 block text-xs text-muted-foreground">
-                    {isDone ? "Done" : isOpen ? "Open" : "Not yet"}
+                    {isDone
+                      ? "Done"
+                      : isCurrent
+                        ? "Do this now"
+                        : isSkipped
+                          ? "Still open"
+                          : "Not yet"}
                     {s.detail ? ` · ${s.detail}` : ""}
                   </span>
                 )}

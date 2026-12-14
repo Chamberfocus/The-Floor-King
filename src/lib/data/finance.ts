@@ -27,8 +27,38 @@ export interface PeriodSummary {
   subLabor: number;
   salesTax: number; // tax portion of what was collected (owed to the state, not profit)
   revenue: number; // pre-tax income = collected − salesTax
-  jobOverhead: number; // fuel + car allowance + commission across the period's jobs
-  net: number; // net PROFIT on pre-tax income
+  jobOverhead: number; // car allowance + commission taken out of this period's net
+  net: number; // pre-tax collected − expenses − POs − crew pay − jobOverhead
+}
+
+/**
+ * Car allowance and commission are internal costs. The salesperson's fuel
+ * payout is their share of the fuel the customer already paid, so it is
+ * recorded and not deducted again.
+ */
+export function periodJobCosts(args: {
+  collectedPreTax: number;
+  jobCount: number;
+  commissionPct: number;
+  carAllowance: number;
+  fuelFee: number;
+}): {
+  commission: number;
+  carAllowance: number;
+  fuelPayout: number;
+  deducted: number;
+} {
+  const collected = Math.max(0, Number(args.collectedPreTax) || 0);
+  const jobs = Math.max(0, Math.floor(Number(args.jobCount) || 0));
+  const commission = ((Number(args.commissionPct) || 0) / 100) * collected;
+  const carAllowance = Math.max(0, Number(args.carAllowance) || 0) * jobs;
+  const fuelPayout = Math.max(0, Number(args.fuelFee) || 0) * jobs;
+  return {
+    commission,
+    carAllowance,
+    fuelPayout,
+    deducted: commission + carAllowance,
+  };
 }
 
 /**
@@ -169,8 +199,8 @@ export async function getPeriodSummary(
     billedPoIds,
   );
 
-  // Gas, car allowance, and commission are already inside what was billed.
-  // The figure below is a memo of those amounts. It is not taken out of net.
+  // Car allowance and commission are internal costs and come out of net.
+  // The fuel payout is the salesperson's share of fuel the customer paid.
   const biz = await getBusinessSettings();
   const invoiceJob = new Map(
     invoices.map((i) => [i.id, (i.job_id as string | null) ?? null] as const),
@@ -193,12 +223,13 @@ export async function getPeriodSummary(
     const jid = invoiceJob.get(p.invoice_id);
     if (jid) jobsCollected.add(jid);
   }
-  // Commission is on the pre-tax sale, matching the per-job report.
-  const commissionCost = ((Number(biz.job_commission_pct) || 0) / 100) * collectedPreTax;
-  const vehicleCost =
-    ((Number(biz.job_fuel_fee) || 0) + (Number(biz.job_car_allowance) || 0)) *
-    jobsCollected.size;
-  const jobOverhead = commissionCost + vehicleCost;
+  const costs = periodJobCosts({
+    collectedPreTax,
+    jobCount: jobsCollected.size,
+    commissionPct: Number(biz.job_commission_pct) || 0,
+    carAllowance: Number(biz.job_car_allowance) || 0,
+    fuelFee: Number(biz.job_fuel_fee) || 0,
+  });
 
   return {
     collected,
@@ -208,10 +239,10 @@ export async function getPeriodSummary(
     subLabor,
     salesTax,
     revenue: collectedPreTax,
-    jobOverhead,
-    // Net on pre-tax income. Tax is not ours. Gas, car allowance, and
-    // commission were added to the bill, so they are not deducted here.
-    net: collectedPreTax - expenses - poSpend - subLabor,
+    jobOverhead: costs.deducted,
+    // Net on pre-tax income. Sales tax is owed to the state. Car allowance
+    // and commission are costs. The fuel payout is not deducted again.
+    net: collectedPreTax - expenses - poSpend - subLabor - costs.deducted,
   };
 }
 
@@ -768,7 +799,7 @@ export interface JobCostAnalysis {
   actualCost: number;
   actualProfit: number;
   actualMargin: number;
-  /** Gas, car allowance, and commission added to the bill. Not part of cost. */
+  /** Car allowance and commission. Internal costs, not part of the customer price. */
   estOverhead: number;
   actualOverhead: number;
   costVariance: number; // actual − estimated (positive = over budget)
@@ -1012,9 +1043,8 @@ export interface InvoiceProfit {
 
 /**
  * The OWNER-only ESTIMATED profit on one invoice: invoice revenue (pre-tax)
- * versus estimate-basis material and labor. Gas, car allowance, and commission
- * are already in the invoice when it was built from the estimate, and they
- * are not subtracted here.
+ * versus estimate-basis material and labor. Fuel is in the revenue. Car
+ * allowance and commission are internal costs and are subtracted here.
  *
  * This is NOT realized job profitability (no PO / bill / expense actuals).
  * Actuals live on job costing and financial reporting.

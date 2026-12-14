@@ -98,8 +98,14 @@ export function allInProfit(
       : Math.max(0, num(args.fuelFee))
     : 0;
   const carAllowance = hasRevenue ? Math.max(0, num(args.carAllowance)) : 0;
+  // Commission is a percent of the flooring sale. Fuel is inside `revenue`
+  // and is not commissioned. A dollar override is a fixed cost either way.
+  const commissionBase = Math.max(
+    0,
+    Math.round((revenue - fuelCharge) * 100) / 100,
+  );
   const resolved = hasRevenue
-    ? resolveCommission(revenue, {
+    ? resolveCommission(commissionBase, {
         defaultPct: args.commissionPct,
         overridePct: args.commissionOverridePct,
         overrideAmount: args.commissionOverrideAmount,

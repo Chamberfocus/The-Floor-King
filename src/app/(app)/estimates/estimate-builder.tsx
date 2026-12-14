@@ -2611,8 +2611,8 @@ export function EstimateBuilder({
                 {grandProfit.discount > 0
                   ? ` (after ${formatMoney(grandProfit.discount)} discount)`
                   : ""}{" "}
-                = {formatMoney(grandProfit.profit)} profit. Gas, car allowance,
-                and commission are in that revenue.
+                = {formatMoney(grandProfit.profit)} profit. Fuel is in that
+                revenue. Car allowance and commission are in the cost.
               </div>
 
               {shortfall.offTarget.length > 0 ? (
