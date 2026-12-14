@@ -12,6 +12,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { formatMoney, formatDate, docRef } from "@/lib/format";
 import {
+  customerBill,
   lineTotal,
   lineQty,
   lineOrderQty,
@@ -19,7 +20,6 @@ import {
   lineIsBoxedCartonTbd,
   lineIsCountNotTapedSqft,
   rollGoodsLineHasCuts,
-  optionTotalsWithDiscount,
   marginPct,
   lineCost,
   optionCostTotals,
@@ -30,11 +30,8 @@ import {
   type SaveEstimateInput,
 } from "@/lib/estimate-calc";
 import { jobProfit, marginShortfall } from "@/lib/job-profit";
-import {
-  computeBillRecovery,
-  flooringBaseForCustomerTotal,
-  presentCustomerBill,
-} from "@/lib/bill-recovery";
+import { flooringBaseForCustomerTotal } from "@/lib/bill-recovery";
+import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
 import { builderSqftFromGuidedLine, recoverAreaSqftFromQuantity } from "@/lib/questionnaire-emit";
 import { isPresentCommissionOverride } from "@/lib/estimate-commission";
 import { CustomerScopeView } from "@/components/customer-scope-view";
@@ -610,7 +607,7 @@ export function EstimateBuilder({
    *  copy so a landlord's five identical-looking estimates can be told apart. */
   siteAddress?: string;
   org?: OrgSettings;
-  /** Salesperson's share of the fuel charge. Added to the bill, not a cost. */
+  /** Salesperson's share of the fuel charge. A payout, not a cost. */
   fuelFee?: number;
   /** Fuel added to the customer bill. The salesperson's share comes out of this. */
   fuelCharge?: number;
@@ -1478,10 +1475,10 @@ export function EstimateBuilder({
       );
       return;
     }
-    // The typed number is the customer pre-tax total. Gas, car allowance, and
-    // commission sit on top of the flooring price, so the lines are solved to
-    // the flooring base that lands on that total. The loss check is material
-    // and labor only — those adds are not costs.
+    // The typed number is the customer pre-tax total, including the fuel line.
+    // Lines are solved to the flooring price that lands on that total after
+    // the discount. Car allowance and commission are not in the total. The
+    // loss check is material and labor only.
     const ct = optionCostTotals(opt.lines.map(toCalc));
     const freightMult = 1 + num(org?.freight_markup_pct ?? 0) / 100;
     const lineCostAllIn = ct.material * freightMult + ct.labor;
@@ -1492,14 +1489,14 @@ export function EstimateBuilder({
       commissionOverridePct,
       commissionOverrideAmount,
     };
-    if (target < lineCostAllIn) {
+    const flooringBase = flooringBaseForCustomerTotal(target, bill);
+    if (flooringBase < lineCostAllIn) {
       toast.error(
         `That total is below material and labor (${formatMoney(lineCostAllIn)} with freight). It would be a loss.`,
         { duration: 8000 },
       );
       return;
     }
-    const flooringBase = flooringBaseForCustomerTotal(target, bill);
     let flooringSubtotal = flooringBase;
     if (discountKind === "percent") {
       const rate = num(discountValue) / 100;
@@ -2329,8 +2326,8 @@ export function EstimateBuilder({
   // AI "pre-fill from a description" — describe the job in plain English and the
   // same engine the guided flow used generates lines, merged into the active
   // option's LIVE state (nothing saved until you Save). Review & adjust after.
-  // Customer total — flooring after discount, plus gas, car allowance, and commission.
-  // and shown in the always-visible bar, with the true blended margin.
+  // Customer total — flooring after discount, plus the fuel line.
+  // Shown in the always-visible bar, with the true blended margin.
   const toCalc = (l: LineState) => ({
     line_type: l.line_type,
     description: l.description,
@@ -2793,31 +2790,21 @@ export function EstimateBuilder({
       <div className="space-y-6">
         {options.map((option, oi) => {
           if (oi !== safeActive) return null;
-          const calcLines = option.lines.map((l) => ({
-            // MUST carry category — lineTotal charges a labor line's labor only,
-            // and that guard is off when category is undefined. Without it the
-            // option card's Total could bill a stray material rate that the
-            // section subtotal and the SAVED estimate both correctly ignore.
-            category: l.category,
-            line_type: l.line_type,
-            sqft: l.sqft,
-            measure_unit: l.measure_unit,
-            material_rate: l.material_rate,
-            labor_rate: l.labor_rate,
-            installed_rate: l.installed_rate,
-            flat_amount: l.flat_amount,
-            waste_pct: l.waste_pct,
-            quantity: l.quantity,
-            unit: l.unit,
-          }));
-          const totals = optionTotalsWithDiscount(
-            calcLines,
-            taxRate,
+          const bill = customerBill(option.lines.map(toCalc), {
+            taxRatePct: taxRate,
             discountKind,
             discountValue,
-          );
+            fuelCharge,
+          });
+          const totals = {
+            subtotal: bill.subtotal - bill.fuel,
+            discount: bill.discount,
+            tax: bill.tax,
+            total: bill.total,
+            fuel: bill.fuel,
+          };
           // Same all-in definition as the builder header (jobProfit): freight on
-          // material, then gas / car / commission. Never omit freight here.
+          // material, then fuel in revenue and car / commission in cost.
           const optionProfit = jobProfit(option.lines.map(toCalc), {
             discountKind,
             discountValue,
@@ -2837,13 +2824,8 @@ export function EstimateBuilder({
           const fuel = optionProfit.fuelFee;
           const car = optionProfit.carAllowance;
           const optionMargin = optionProfit.margin;
-          const customerPretax = optionProfit.revenue;
-          const customerTax = customerPretax * (num(taxRate) / 100);
-          const customerTotal = customerPretax + customerTax;
-          const addedToBill = Math.max(
-            0,
-            customerPretax - (totals.subtotal - totals.discount),
-          );
+          const customerTax = bill.tax;
+          const customerTotal = bill.total;
 
           const isRecommended = option.key === recommendedKey;
           const hasOptional = option.lines.some((l) => l.is_optional);
@@ -4450,7 +4432,7 @@ export function EstimateBuilder({
                   </div>
                 )}
 
-                {/* Option totals — canonical optionTotalsWithDiscount / jobProfit. */}
+                {/* Option totals — customerBill / jobProfit. */}
                 <div className="w-full space-y-1 border-t pt-3 text-sm scroll-mt-16 sm:ml-auto sm:max-w-xs" id="sec-review">
                   <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">
                     Price
@@ -4503,10 +4485,10 @@ export function EstimateBuilder({
                       <span>−{formatMoney(totals.discount)}</span>
                     </div>
                   ) : null}
-                  {addedToBill > 0 ? (
+                  {totals.fuel > 0 ? (
                     <div className="flex justify-between text-muted-foreground">
-                      <span>Added to the bill</span>
-                      <span>{formatMoney(addedToBill)}</span>
+                      <span>Fuel charge</span>
+                      <span>{formatMoney(totals.fuel)}</span>
                     </div>
                   ) : null}
                   <div className="flex justify-between text-muted-foreground">
@@ -4535,7 +4517,7 @@ export function EstimateBuilder({
                       ) : null}
                       {optionProfit.fuelCharge > 0 ? (
                         <div className="flex justify-between text-muted-foreground">
-                          <span>Fuel on the bill</span>
+                          <span>Fuel charge (in the total)</span>
                           <span className="tabular-nums">{formatMoney(optionProfit.fuelCharge)}</span>
                         </div>
                       ) : null}
@@ -4547,7 +4529,7 @@ export function EstimateBuilder({
                       ) : null}
                       {car > 0 ? (
                         <div className="flex justify-between text-muted-foreground">
-                          <span>Car allowance (on the bill)</span>
+                          <span>Car allowance (internal cost)</span>
                           <span className="tabular-nums">{formatMoney(car)}</span>
                         </div>
                       ) : null}
@@ -4629,8 +4611,8 @@ export function EstimateBuilder({
                               </div>
                             </div>
                             <p className="text-[11px] text-muted-foreground">
-                              Added to the customer total and buried in the line
-                              prices. Salesperson gas is paid from the fuel charge
+                              Taken out of profit. Not added to the customer
+                              total. Salesperson gas is paid from the fuel charge
                               and is not a job cost.
                             </p>
                           </div>
@@ -4862,29 +4844,17 @@ function EstimatePrintDoc({
     title ? { label: "Project", value: title } : null,
   ].filter((row): row is { label: string; value: string } => !!row);
 
+  const optionBill = (calcLines: ReturnType<typeof calc>[]) =>
+    customerBill(calcLines, {
+      taxRatePct: taxRate,
+      discountKind,
+      discountValue,
+      fuelCharge,
+    });
   const firstTotals = (() => {
     const o = options[0];
     if (!o || compare) return null;
-    const calcLines = o.lines.map(calc);
-    const flooring = optionTotalsWithDiscount(
-      calcLines,
-      taxRate,
-      discountKind,
-      discountValue,
-    );
-    const recovery = computeBillRecovery(flooring.subtotal - flooring.discount, {
-      fuelCharge,
-      carAllowance,
-      commissionPct,
-      commissionOverridePct,
-      commissionOverrideAmount,
-    });
-    return presentCustomerBill({
-      lineTotals: calcLines.map((l) => lineTotal(l)),
-      discount: flooring.discount,
-      taxRatePct: taxRate,
-      added: recovery.added,
-    });
+    return optionBill(o.lines.map(calc));
   })();
 
   return (
@@ -4912,29 +4882,7 @@ function EstimatePrintDoc({
       ) : null}
 
       {options.map((o, oi) => {
-        const calcLines = o.lines.map(calc);
-        const flooring = optionTotalsWithDiscount(
-          calcLines,
-          taxRate,
-          discountKind,
-          discountValue,
-        );
-        const recovery = computeBillRecovery(
-          flooring.subtotal - flooring.discount,
-          {
-            fuelCharge,
-            carAllowance,
-            commissionPct,
-            commissionOverridePct,
-            commissionOverrideAmount,
-          },
-        );
-        const totals = presentCustomerBill({
-          lineTotals: calcLines.map((l) => lineTotal(l)),
-          discount: flooring.discount,
-          taxRatePct: taxRate,
-          added: recovery.added,
-        });
+        const totals = optionBill(o.lines.map(calc));
         const mapped = o.lines.map(
           (l, i) =>
             ({
@@ -4968,14 +4916,17 @@ function EstimatePrintDoc({
             }) satisfies EstimateLineItem,
         );
         const scope = buildCustomerScope(mapped, narrative);
-        const priced = groupPricedLinesByRoom(
-          mapped.map((l, i) => ({
+        const priced = groupPricedLinesByRoom([
+          ...mapped.map((l, i) => ({
             room: l.room,
             label: customerLineLabel(l),
             note: customerFacingLineNote(l.note),
-            amount: totals.lineTotals[i] ?? 0,
+            amount: totals.lines[i]?.total ?? 0,
           })),
-        );
+          ...(totals.fuel > 0
+            ? [{ room: "", label: FUEL_LINE_LABEL, note: "", amount: totals.fuel }]
+            : []),
+        ]);
         const totalRows = [
           { label: "Subtotal", value: formatMoney(totals.subtotal) },
           ...(totals.discount > 0

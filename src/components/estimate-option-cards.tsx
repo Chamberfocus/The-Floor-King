@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Star } from "lucide-react";
-import { optionTotalsWithDiscount } from "@/lib/estimate-calc";
-import { computeBillRecovery, type BillRecoverySettings } from "@/lib/bill-recovery";
+import { customerBill } from "@/lib/estimate-calc";
+import { type BillRecoverySettings } from "@/lib/bill-recovery";
 import { buildCustomerScope, customerCopyNarrative, projectDetailsShown } from "@/lib/customer-scope";
 import { CustomerScopeView } from "@/components/customer-scope-view";
 import { formatMoney } from "@/lib/format";
@@ -28,7 +28,7 @@ export function EstimateOptionCards({
   /** Print-safe styling (black text, no theme colors). */
   printMode?: boolean;
   renderAction?: (option: EstimateOption) => ReactNode;
-  /** Buried into each option's total. Never named on the card. */
+  /** Fuel charge included in each option's total. */
   billSettings?: BillRecoverySettings | null;
 }) {
   const options = estimate.options ?? [];
@@ -45,20 +45,13 @@ export function EstimateOptionCards({
     <div className={cn("grid gap-4", gridCols)}>
       {options.map((o) => {
         const lines = o.line_items ?? [];
-        const flooring = optionTotalsWithDiscount(
-          lines,
-          estimate.tax_rate,
-          estimate.discount_kind,
-          estimate.discount_value,
-        );
-        const recovery = computeBillRecovery(
-          flooring.subtotal - flooring.discount,
-          billSettings ?? {},
-        );
-        const customerPretax = recovery.customerRevenue;
-        const tax =
-          customerPretax * (Number(estimate.tax_rate) || 0) / 100;
-        const customerTotal = customerPretax + tax;
+        const bill = customerBill(lines, {
+          taxRatePct: estimate.tax_rate,
+          discountKind: estimate.discount_kind,
+          discountValue: estimate.discount_value,
+          fuelCharge: billSettings?.fuelCharge,
+        });
+        const customerTotal = bill.total;
         const scope = buildCustomerScope(lines, narrative);
         const recommended = o.id === estimate.recommended_option_id;
         return (

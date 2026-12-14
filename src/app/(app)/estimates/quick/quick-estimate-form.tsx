@@ -21,8 +21,9 @@ import { createQuickEstimate } from "./actions";
 import { CustomerMatchPanel } from "@/components/customer-match-panel";
 import type { ScoredCustomerMatch } from "@/lib/customer-resolve";
 import { marginPct, num as parseMoney } from "@/lib/estimate-calc";
+import { estimateTotals } from "@/lib/estimate-totals";
+import { resolveCommission } from "@/lib/estimate-commission";
 import { landedMaterialCost } from "@/lib/freight";
-import { computeBillRecovery } from "@/lib/bill-recovery";
 
 const num = (v: string) => parseMoney(v);
 
@@ -35,7 +36,7 @@ export function QuickEstimateForm({
   presetCustomerId,
   serviceAddressId = null,
   fuelCharge = 0,
-  salespersonGas = 0,
+  salespersonGas: _salespersonGas = 0,
   carAllowance = 0,
   commissionPct = 0,
 }: {
@@ -68,23 +69,30 @@ export function QuickEstimateForm({
   const [matches, setMatches] = useState<ScoredCustomerMatch[]>([]);
   const [overrideReason, setOverrideReason] = useState("");
 
-  const subtotal = lines.reduce((s, l) => s + lineTotal(l), 0);
-  const recovery = computeBillRecovery(subtotal, {
+  const bill = estimateTotals({
+    lines: lines.map((l) => ({ quantity: num(l.quantity), rate: num(l.rate) })),
+    taxRatePct: taxRate,
     fuelCharge,
-    salespersonGas,
-    carAllowance,
-    commissionPct,
   });
-  const pretax = recovery.customerRevenue;
-  const tax = pretax * (num(taxRate) / 100);
+  const pretax = bill.subtotal - bill.discount;
+  const tax = bill.tax;
 
-  // Landed catalog material cost (freight included). No job gas/car/commission
-  // here — Quick Estimate is lighter than the full builder.
-  const cost = lines.reduce((s, l) => {
+  // Landed catalog material cost (freight included), plus car allowance and
+  // commission. Those are internal costs. Fuel stays in the price.
+  const materialCost = lines.reduce((s, l) => {
     const p = l.productId ? products.find((x) => x.id === l.productId) : null;
     const bare = num(l.quantity) * Number(p?.cost ?? 0);
     return s + landedMaterialCost(bare, freightMarkupPct);
   }, 0);
+  const flooring = Math.max(0, bill.subtotal - bill.fuel);
+  const commission =
+    flooring > 0
+      ? resolveCommission(flooring, { defaultPct: commissionPct }).commission
+      : 0;
+  const cost =
+    materialCost +
+    (flooring > 0 ? Math.max(0, carAllowance) : 0) +
+    commission;
   const known = lines.some((l) => {
     const p = l.productId ? products.find((x) => x.id === l.productId) : null;
     return Number(p?.cost ?? 0) > 0;
@@ -250,10 +258,9 @@ export function QuickEstimateForm({
               <div className="text-2xl font-semibold">
                 {formatMoney(pretax + tax)}
               </div>
-              {recovery.added > 0 ? (
+              {bill.fuel > 0 ? (
                 <div className="text-xs text-muted-foreground">
-                  Includes {formatMoney(recovery.added)} gas, car allowance, and
-                  commission, buried in the price.
+                  Includes a {formatMoney(bill.fuel)} fuel charge.
                 </div>
               ) : null}
             </div>

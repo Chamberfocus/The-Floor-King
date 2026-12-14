@@ -20,8 +20,8 @@ import {
   listPortalApprovalSnapshots,
 } from "@/lib/data/portal-commercial";
 import { buildCustomerScope, customerCopyNarrative, customerFacingLineNote, customerLineLabel, parseProjectDetails, projectDetailsShown } from "@/lib/customer-scope";
-import { optionTotalsWithDiscount, lineTotal } from "@/lib/estimate-calc";
-import { computeBillRecovery, presentCustomerBill } from "@/lib/bill-recovery";
+import { customerBill } from "@/lib/estimate-calc";
+import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
 import { loadBillSettingsForEstimate } from "@/lib/data/bill-settings";
 import { snapshotItemGroups } from "@/lib/approval-snapshot-view";
 import { legacyApprovalSnapshotUnavailable } from "@/lib/estimate-approval";
@@ -186,25 +186,13 @@ export default async function PortalEstimatePage({
   const options = estimate.options ?? [];
   const canRespond =
     estimate.status === "sent" || estimate.status === "changes_requested";
-  const totalsFor = (o: EstimateOption) => {
-    const lines = o.line_items ?? [];
-    const flooring = optionTotalsWithDiscount(
-      lines,
-      estimate.tax_rate,
-      estimate.discount_kind,
-      estimate.discount_value,
-    );
-    const recovery = computeBillRecovery(
-      flooring.subtotal - flooring.discount,
-      billSettings,
-    );
-    return presentCustomerBill({
-      lineTotals: lines.map((l) => lineTotal(l)),
-      discount: flooring.discount,
+  const totalsFor = (o: EstimateOption) =>
+    customerBill(o.line_items ?? [], {
       taxRatePct: estimate.tax_rate,
-      added: recovery.added,
+      discountKind: estimate.discount_kind,
+      discountValue: estimate.discount_value,
+      fuelCharge: billSettings.fuelCharge,
     });
-  };
 
   const showComparison =
     options.length > 1 &&
@@ -230,7 +218,7 @@ export default async function PortalEstimatePage({
   if (itemized && chosenTotals) {
     const at = new Map<string, number>();
     chosenLines.forEach((l, index) => {
-      const amount = chosenTotals.lineTotals[index] ?? 0;
+      const amount = chosenTotals.lines[index]?.total ?? 0;
       if (!(amount > 0)) return;
       const room = (l.room ?? "").trim() || "Project";
       if (!at.has(room)) {
@@ -243,6 +231,18 @@ export default async function PortalEstimatePage({
         amount,
       });
     });
+    if (chosenTotals.fuel > 0) {
+      const room = "Project";
+      if (!at.has(room)) {
+        at.set(room, itemGroups.length);
+        itemGroups.push({ room, items: [] });
+      }
+      itemGroups[at.get(room)!].items.push({
+        label: FUEL_LINE_LABEL,
+        note: "",
+        amount: chosenTotals.fuel,
+      });
+    }
   }
 
   let openInvoice: { id: string; balance: number } | null = null;
@@ -376,16 +376,7 @@ export default async function PortalEstimatePage({
                 ? `Approved v${currentSnap.version}`
                 : undefined
           }
-          {...snapshotItemGroups(currentSnap.payload, {
-            added: computeBillRecovery(
-              Math.max(
-                0,
-                Number(currentSnap.payload.subtotal) -
-                  Number(currentSnap.payload.discount_amount),
-              ),
-              billSettings,
-            ).added,
-          })}
+          {...snapshotItemGroups(currentSnap.payload)}
           narrative={customerCopyNarrative(
             currentSnap.payload.job_description,
             projectDetailsShown(currentSnap.payload.show_project_details),

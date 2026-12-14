@@ -9,9 +9,9 @@ import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { SegmentedField } from "@/components/ui/segmented-field";
 import { formatMoney } from "@/lib/format";
-import { computeBillRecovery } from "@/lib/bill-recovery";
 import { PRICE_NEEDED } from "@/lib/catalog-pricing";
-import { lineCost, lineTotal, marginPct, num } from "@/lib/estimate-calc";
+import { customerBill, lineCost, lineTotal, marginPct, num } from "@/lib/estimate-calc";
+import { resolveCommission } from "@/lib/estimate-commission";
 import { landedMaterialCost } from "@/lib/freight";
 import {
   draftLineFromCustom,
@@ -45,7 +45,7 @@ export function OwnEstimateForm({
   targetMargin,
   freightMarkupPct = 0,
   fuelCharge = 0,
-  salespersonGas = 0,
+  salespersonGas: _salespersonGas = 0,
   carAllowance = 0,
   commissionPct = 0,
   viewerRole = null,
@@ -122,15 +122,9 @@ export function OwnEstimateForm({
       i,
     ),
   );
-  const subtotal = rows.reduce((s, r) => s + lineTotal(r), 0);
-  const recovery = computeBillRecovery(subtotal, {
-    fuelCharge,
-    salespersonGas,
-    carAllowance,
-    commissionPct,
-  });
-  const pretax = recovery.customerRevenue;
-  const tax = pretax * (num(taxRate) / 100);
+  const bill = customerBill(rows, { taxRatePct: taxRate, fuelCharge });
+  const pretax = bill.subtotal - bill.discount;
+  const tax = bill.tax;
   const materialCost = rows.reduce((s, r, i) => {
     if ((lines[i]?.category ?? "").toLowerCase() === "labor") return s;
     return s + landedMaterialCost(lineCost(r), freightMarkupPct);
@@ -138,7 +132,15 @@ export function OwnEstimateForm({
   const knownCost = lines.some(
     (l) => (l.category ?? "").toLowerCase() !== "labor" && num(l.cost) > 0,
   );
-  const margin = marginPct(pretax, materialCost);
+  const flooring = Math.max(0, bill.subtotal - bill.fuel);
+  const commission =
+    flooring > 0
+      ? resolveCommission(flooring, { defaultPct: commissionPct }).commission
+      : 0;
+  const margin = marginPct(
+    pretax,
+    materialCost + (flooring > 0 ? Math.max(0, carAllowance) : 0) + commission,
+  );
 
   const save = () =>
     start(async () => {
@@ -385,10 +387,9 @@ export function OwnEstimateForm({
                 {formatMoney(pretax)} + {formatMoney(tax)} tax
               </div>
               <div className="text-2xl font-semibold">{formatMoney(pretax + tax)}</div>
-              {recovery.added > 0 ? (
+              {bill.fuel > 0 ? (
                 <div className="text-xs text-muted-foreground">
-                  Includes {formatMoney(recovery.added)} gas, car allowance, and
-                  commission, in the price.
+                  Includes a {formatMoney(bill.fuel)} fuel charge.
                 </div>
               ) : null}
             </div>

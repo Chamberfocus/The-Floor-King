@@ -31,7 +31,7 @@ describe("daily work opens without waiting on each query", () => {
 
   it("loads an estimate, its editor, and an invoice together", () => {
     expect(read("src/app/(app)/estimates/[id]/page.tsx")).toContain("await Promise.all([");
-    expect(read("src/app/(app)/estimates/[id]/page.tsx")).toContain("computeBillRecovery");
+    expect(read("src/app/(app)/estimates/[id]/page.tsx")).toContain("customerBill");
     expect(read("src/app/(app)/estimates/[id]/edit/page.tsx")).toContain("await Promise.all([");
     expect(read("src/app/(app)/invoices/[id]/page.tsx")).toContain("await Promise.all([");
     expect(read("src/app/(app)/invoices/[id]/page.tsx")).toContain("getInvoiceProfit");

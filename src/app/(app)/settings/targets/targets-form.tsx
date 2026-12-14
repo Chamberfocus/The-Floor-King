@@ -46,9 +46,9 @@ export function TargetsForm({ settings }: { settings: BusinessSettings }) {
 
       <div className="rounded-lg border bg-muted/30 p-4 space-y-4">
         <div className="text-sm font-semibold">
-          Added to every job{" "}
+          On every job{" "}
           <span className="font-normal text-muted-foreground">
-            — put on the customer bill and buried in the line prices
+            — fuel is a line on the bill; car allowance and commission are costs
           </span>
         </div>
         <div className="space-y-1.5">
@@ -59,8 +59,7 @@ export function TargetsForm({ settings }: { settings: BusinessSettings }) {
             defaultValue={String(settings.job_fuel_charge)}
           />
           <p className="text-xs text-muted-foreground">
-            Added to the customer bill for fuel and buried in the line prices.
-            It is revenue, not a job cost.
+            Its own line on the estimate and the invoice. It is revenue, not a job cost.
           </p>
         </div>
         <div className="space-y-1.5">
@@ -83,7 +82,7 @@ export function TargetsForm({ settings }: { settings: BusinessSettings }) {
             defaultValue={String(settings.job_car_allowance)}
           />
           <p className="text-xs text-muted-foreground">
-            Fleet upkeep added on top of the flooring price. Not a job cost.
+            Fleet upkeep. An internal cost, taken out of profit. Not added to the customer price.
           </p>
         </div>
         <div className="space-y-1.5">
@@ -94,8 +93,8 @@ export function TargetsForm({ settings }: { settings: BusinessSettings }) {
             defaultValue={String(settings.job_commission_pct)}
           />
           <p className="text-xs text-muted-foreground">
-            Percent of the flooring sale, added on top of the price. Buried on
-            the customer copy. It does not come off the margin.
+            Percent of the flooring sale. An internal cost, taken out of profit.
+            Not added to the customer price.
           </p>
         </div>
       </div>

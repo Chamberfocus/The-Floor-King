@@ -95,7 +95,7 @@ import { listQualifyingQuestions } from "@/lib/data/qualifying";
 import { createInvoice } from "@/app/(app)/invoices/actions";
 import { OperationIdempotencyField } from "@/app/(app)/invoices/payment-idempotency-field";
 import { defaultInvoiceJobId } from "@/lib/invoice-job-link";
-import { optionTotals, lineTotal } from "@/lib/estimate-calc";
+import { customerBill, lineTotal } from "@/lib/estimate-calc";
 import { buildJobScope } from "@/lib/job-scope";
 import {
   EstimateRow,
@@ -746,7 +746,14 @@ export default async function CustomerPage({
       id: e.id,
       title: e.title || "Estimate",
       status: e.status,
-      total: seesMoney && opt ? optionTotals(lines, e.tax_rate).total : null,
+      total: seesMoney && opt
+        ? customerBill(lines, {
+            taxRatePct: e.tax_rate,
+            discountKind: e.discount_kind,
+            discountValue: e.discount_value,
+            fuelCharge: bizSettings.job_fuel_charge,
+          }).total
+        : null,
       optionName: opts.length > 1 ? (opt?.name ?? null) : null,
       openedLabel:
         e.sent_at && estimateSignals.viewsAvailable

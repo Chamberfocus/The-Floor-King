@@ -1,7 +1,6 @@
 /**
  * Helpers to present an approval snapshot on the customer portal / staff views.
  */
-import { presentCustomerBill } from "@/lib/bill-recovery";
 import { buildCustomerScope, customerCopyNarrative, customerFacingLineNote, customerLineLabel, parseProjectDetails, projectDetailsShown } from "@/lib/customer-scope";
 import type { ApprovalSnapshotPayload } from "@/lib/estimate-approval";
 import type { EstimateLineItem } from "@/lib/types";
@@ -45,18 +44,18 @@ export function snapshotLinesAsEstimateLines(
   }));
 }
 
-export function snapshotItemGroups(
-  payload: ApprovalSnapshotPayload,
-  opts?: { added?: number },
-) {
+export function snapshotItemGroups(payload: ApprovalSnapshotPayload) {
   const itemized = payload.presentation !== "summary";
   const lines = snapshotLinesAsEstimateLines(payload);
-  const presented = presentCustomerBill({
+  // Frozen totals. Do not spread current fuel, car, or commission onto a
+  // snapshot that was approved before those rules.
+  const presented = {
     lineTotals: payload.option.lines.map((l) => Number(l.line_total) || 0),
-    discount: payload.discount_amount,
-    taxRatePct: payload.tax_rate,
-    added: Number(opts?.added) || 0,
-  });
+    subtotal: Number(payload.subtotal) || 0,
+    discount: Number(payload.discount_amount) || 0,
+    tax: Number(payload.tax_amount) || 0,
+    total: Number(payload.total) || 0,
+  };
   const itemGroups: {
     room: string;
     items: { label: string; note: string; amount: number }[];

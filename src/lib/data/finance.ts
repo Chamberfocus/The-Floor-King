@@ -7,7 +7,7 @@ import { poTotal, isCommittedPoStatus } from "@/lib/po-calc";
 import { listJobs } from "@/lib/data/jobs";
 import { getProfileNames } from "@/lib/data/customers";
 import { installerLaborActualByJob } from "@/lib/data/job-labor";
-import { optionTotals, optionCostTotals, marginPct, discountAmount, lineTotal } from "@/lib/estimate-calc";
+import { optionTotals, optionCostTotals, marginPct, discountAmount, lineTotal, customerBill } from "@/lib/estimate-calc";
 import { allInProfit } from "@/lib/job-profit";
 import { computeBillRecovery } from "@/lib/bill-recovery";
 import { getOrgSettings } from "@/lib/data/org";
@@ -270,16 +270,16 @@ export interface JobProfit {
   laborCost: number; // subcontractor payouts
   otherCost: number; // logged expenses tagged to the job
   // Per-job internal overheads, each tracked on its own (settings-driven).
-  fuelCost: number; // salesperson's share of the fuel charge — on the bill, not a cost
-  carCost: number; // car allowance added to the bill — not a cost
-  commissionCost: number; // commission added to the bill — not a cost
-  cost: number; // material + labor + other expenses
+  fuelCost: number; // salesperson's share of the fuel charge — a payout, not a cost
+  carCost: number; // car allowance, an internal cost
+  commissionCost: number; // commission, an internal cost
+  cost: number; // material + labor + other expenses + car + commission
   profit: number;
   margin: number; // gross margin % of revenue
   completedAt: string | null; // when the job was marked complete (for by-job profit)
-  // Estimated (quoted) side. Direct cost only — the bill add is in quoted revenue.
+  // Estimated (quoted) side. Fuel is in quoted revenue. Car and commission are in estCost.
   estimateId: string | null;
-  estCost: number; // freighted material + labor
+  estCost: number; // freighted material + labor + car allowance + commission
   estProfit: number; // quotedRevenue − estCost
   estMargin: number;
   salesmanId: string | null; // who authored the estimate
@@ -633,15 +633,18 @@ export async function getJobProfitability(scope?: { customerId?: string }): Prom
       j.actual_other_cost != null
         ? Number(j.actual_other_cost)
         : (expByJob.get(j.id) ?? 0);
-    // Salesperson gas, car allowance, and commission are inside the customer
-    // bill. They are memos here so the owner can see them. They are not costs.
+    // Fuel is in the customer price. Car allowance and commission are costs.
+    // Salesperson gas is a payout from the fuel charge, recorded and not a cost.
+    // Posted invoices keep the rates they were issued with. On an older invoice
+    // those rates already include car and commission, so this profit is lower
+    // than the day it was billed.
     const fuelCost = recovery.salespersonGas;
     const carCost = recovery.carAllowance;
     const commissionCost = recovery.commission;
-    const cost = materialCost + laborCost + otherCost;
+    const cost = materialCost + laborCost + otherCost + carCost + commissionCost;
     const profit = revenue - cost;
     const estDirect = j.option_id ? (estCostByOption.get(j.option_id) ?? 0) : 0;
-    const estCost = estDirect;
+    const estCost = estDirect + carCost + commissionCost;
     const estProfit = quotedRevenue - estCost;
     const salesmanId = j.estimate_id
       ? (authorByEstimate.get(j.estimate_id) ?? null)
@@ -840,7 +843,6 @@ export async function getJobCostAnalysis(
   const estMaterial = directCost.material;
   const estLabor = directCost.labor;
   const estCost = directCost.total;
-  const estProfit = estRevenue - estCost;
 
   const pos = await listPurchaseOrders();
   const jobPos = pos.filter(
@@ -960,12 +962,13 @@ export async function getJobCostAnalysis(
   });
   const quotedRevenue = recovery.customerRevenue;
   const actualRevenue = billed > 0 ? billed : quotedRevenue;
-  // Shown on the job page as "on the bill", and kept out of total cost.
-  const estOverhead = recovery.added;
-  const actualOverhead = recovery.added;
+  const internal = recovery.carAllowance + recovery.commission;
+  const estOverhead = internal;
+  const actualOverhead = internal;
 
-  const estCostAllIn = estCost;
-  const actualCost = actualMaterial + actualLabor + actualExpense;
+  const estCostAllIn = estCost + internal;
+  const actualDirect = actualMaterial + actualLabor + actualExpense;
+  const actualCost = actualDirect + internal;
   const actualProfit = actualRevenue - actualCost;
 
   return {
@@ -973,8 +976,8 @@ export async function getJobCostAnalysis(
     estMaterial,
     estLabor,
     estCost: estCostAllIn,
-    estProfit: estRevenue - estCostAllIn,
-    estMargin: marginPct(estRevenue, estCostAllIn),
+    estProfit: quotedRevenue - estCostAllIn,
+    estMargin: marginPct(quotedRevenue, estCostAllIn),
     actualRevenue,
     draftPoMaterial,
     actualMaterial,
@@ -985,24 +988,24 @@ export async function getJobCostAnalysis(
     actualMargin: marginPct(actualRevenue, actualCost),
     estOverhead,
     actualOverhead,
-    costVariance: actualCost - estCostAllIn,
+    costVariance: actualDirect - estCost,
     marginDelta:
-      marginPct(actualRevenue, actualCost) - marginPct(estRevenue, estCostAllIn),
+      marginPct(actualRevenue, actualCost) - marginPct(quotedRevenue, estCostAllIn),
     hasEstimateCosts: estCostAllIn > 0,
   };
 }
 
 export interface InvoiceProfit {
   revenue: number; // pre-tax, after discount — what this invoice bills
-  fuelCharge: number; // the fuel amount included in the price (hidden memo)
+  fuelCharge: number; // fuel line included in revenue when the invoice has it
   materialCost: number; // our cost (freight-adjusted)
   laborCost: number;
   cost: number; // material + labor
   salesGas: number; // gas comp paid to the salesperson
   fleetUpkeep: number; // vehicle fleet upkeep
   commissionPct: number;
-  commission: number; // added to the bill, percent of the flooring sale
-  totalCost: number; // material + labor only
+  commission: number; // internal cost, percent of the flooring sale
+  totalCost: number; // material + labor + car allowance + commission
   profit: number;
   margin: number;
 }
@@ -1161,7 +1164,7 @@ export async function getPipelineForecast(): Promise<PipelineForecast> {
   // 3) Value of quotes still open (status = sent).
   const { data: sent } = await supabase
     .from("estimates")
-    .select("id, accepted_option_id, discount_kind, discount_value")
+    .select("id, accepted_option_id, discount_kind, discount_value, tax_rate")
     .eq("status", "sent");
   let openQuoteValue = 0;
   if (sent && sent.length) {
@@ -1198,7 +1201,7 @@ export async function getPipelineForecast(): Promise<PipelineForecast> {
       const { data: lineData } = await supabase
         .from("estimate_line_items")
         .select(
-          "option_id, line_type, sqft, length_in, width_in, measure_unit, material_rate, labor_rate, installed_rate, flat_amount, waste_pct, quantity",
+          "option_id, line_type, category, unit, description, sqft, length_in, width_in, measure_unit, material_rate, labor_rate, installed_rate, flat_amount, waste_pct, quantity",
         )
         .in("option_id", useOptionIds);
       const byOption = new Map<string, CalcLine[]>();
@@ -1207,12 +1210,19 @@ export async function getPipelineForecast(): Promise<PipelineForecast> {
         arr.push(l);
         byOption.set(l.option_id, arr);
       }
+      const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
+      const taxByEstimate = new Map(
+        sent.map((e) => [e.id as string, (e.tax_rate as number | null) ?? 0]),
+      );
       for (const oid of useOptionIds) {
-        const sub = optionTotals(byOption.get(oid) ?? [], 0).subtotal;
-        // Weight the pipeline by the price the customer would actually pay.
         const eid = estByOption.get(oid);
         const d = eid ? discByEstimate.get(eid) : null;
-        openQuoteValue += d ? sub - discountAmount(sub, d.kind, d.value) : sub;
+        openQuoteValue += customerBill(byOption.get(oid) ?? [], {
+          taxRatePct: eid ? taxByEstimate.get(eid) : 0,
+          discountKind: d?.kind,
+          discountValue: d?.value,
+          fuelCharge,
+        }).total;
       }
     }
   }

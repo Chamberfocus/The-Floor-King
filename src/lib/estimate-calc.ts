@@ -1,4 +1,5 @@
 import { stairAllowanceSqftFromText } from "@/lib/flooring-knowledge/answers";
+import { estimateTotals } from "@/lib/estimate-totals";
 import {
   isHardSurfaceCategory,
   isRollGoodCategory,
@@ -322,25 +323,72 @@ export function lineOrderQty(line: CalcLine): number {
   return (qty - allowance) * wasteMult(line) + allowance;
 }
 
-export function lineTotal(line: CalcLine): number {
+/** Sell rate for one unit of billed quantity. Flat lines use the lump amount. */
+export function lineSellRate(line: CalcLine): number {
   switch (line.line_type) {
     case "mat_labor":
-      // Waste rides on the WHOLE area line, labor included. This shop sells —
-      // and pays its installers on — the square footage sold, waste in. Billing
-      // labor on the bare measured area while the material beside it billed the
-      // waste-inclusive footage under-charged every job that had any waste.
       // A labor line charges labor only — a stray material rate is not added.
-      return (
-        (isLaborLine(line) ? 0 : lineOrderQty(line) * num(line.material_rate)) +
-        lineOrderQty(line) * num(line.labor_rate)
-      );
+      return (isLaborLine(line) ? 0 : num(line.material_rate)) + num(line.labor_rate);
     case "installed":
-      return lineOrderQty(line) * num(line.installed_rate);
+      return num(line.installed_rate);
     case "flat":
       return num(line.flat_amount);
     default:
       return 0;
   }
+}
+
+/**
+ * Quantity the customer is billed, with waste already inside it, and the
+ * sell rate. A line total is this quantity times this rate.
+ */
+export function lineBilledQty(line: CalcLine): { quantity: number; rate: number } {
+  if (line.line_type === "flat") {
+    return { quantity: 1, rate: num(line.flat_amount) };
+  }
+  if (line.line_type !== "mat_labor" && line.line_type !== "installed") {
+    return { quantity: 0, rate: 0 };
+  }
+  return { quantity: lineOrderQty(line), rate: lineSellRate(line) };
+}
+
+/** The pair `estimateTotals` prices. Same numbers as `lineBilledQty`. */
+export function lineMoney(line: CalcLine): { quantity: number; rate: number } {
+  return lineBilledQty(line);
+}
+
+export function lineTotal(line: CalcLine): number {
+  // Waste rides on the WHOLE area line, labor included. This shop sells —
+  // and pays its installers on — the square footage sold, waste in. Billing
+  // labor on the bare measured area while the material beside it billed the
+  // waste-inclusive footage under-charged every job that had any waste.
+  if (
+    line.line_type !== "mat_labor" &&
+    line.line_type !== "installed" &&
+    line.line_type !== "flat"
+  ) {
+    return 0;
+  }
+  return estimateTotals({ lines: [lineMoney(line)] }).lines[0]?.total ?? 0;
+}
+
+/** Customer bill for estimate lines. Fuel is a line. Car and commission are not. */
+export function customerBill(
+  lines: CalcLine[],
+  args: {
+    taxRatePct?: number | string | null;
+    discountKind?: string | null;
+    discountValue?: number | string | null;
+    fuelCharge?: number | string | null;
+  } = {},
+) {
+  return estimateTotals({
+    lines: lines.map(lineMoney),
+    taxRatePct: args.taxRatePct,
+    discountKind: args.discountKind,
+    discountValue: args.discountValue,
+    fuelCharge: args.fuelCharge,
+  });
 }
 
 /** OUR cost for a line (material + labor), quantity-aware. Waste raises BOTH:
@@ -413,10 +461,10 @@ export interface OptionTotals {
 export function optionTotals(
   lines: CalcLine[],
   taxRatePct: number | string,
+  fuelCharge: number | string = 0,
 ): OptionTotals {
-  const subtotal = lines.reduce((sum, line) => sum + lineTotal(line), 0);
-  const tax = subtotal * (num(taxRatePct) / 100);
-  return { subtotal, tax, total: subtotal + tax };
+  const bill = customerBill(lines, { taxRatePct, fuelCharge });
+  return { subtotal: bill.subtotal, tax: bill.tax, total: bill.total };
 }
 
 /** Dollar value of an estimate-level discount ($ amount or % of subtotal). */
@@ -439,19 +487,27 @@ export interface DiscountedTotals {
   total: number;
 }
 
-/** Totals with an estimate-level discount applied before tax. One source of
- *  truth for the builder, the estimate view/print, and the invoice. */
+/** Totals with an estimate-level discount applied before tax. Fuel, when
+ *  passed, is its own line and is not discounted. */
 export function optionTotalsWithDiscount(
   lines: CalcLine[],
   taxRatePct: number | string,
   discountKind: string | null | undefined,
   discountValue: number | string | null | undefined,
+  fuelCharge: number | string = 0,
 ): DiscountedTotals {
-  const subtotal = lines.reduce((sum, line) => sum + lineTotal(line), 0);
-  const discount = discountAmount(subtotal, discountKind, discountValue);
-  const taxable = subtotal - discount;
-  const tax = taxable * (num(taxRatePct) / 100);
-  return { subtotal, discount, tax, total: taxable + tax };
+  const bill = customerBill(lines, {
+    taxRatePct,
+    discountKind,
+    discountValue,
+    fuelCharge,
+  });
+  return {
+    subtotal: bill.subtotal,
+    discount: bill.discount,
+    tax: bill.tax,
+    total: bill.total,
+  };
 }
 
 // --- Save payload shapes (shared by the client builder and the save action) --

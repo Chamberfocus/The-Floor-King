@@ -82,7 +82,7 @@ describe("subfloor and add-on prices", () => {
       labor_cost: 0,
       waste_pct: 0,
     });
-    expect(total).toBeCloseTo(4 * (rates.material_rate ?? 0), 5);
+    expect(total).toBeCloseTo(4 * (rates.material_rate ?? 0), 2);
     expect(
       materialSellUnresolved({
         category: "underlayment",

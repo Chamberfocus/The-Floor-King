@@ -1748,13 +1748,13 @@ export interface BusinessSettings {
   installer_collects_balance: boolean; // installers can collect the balance on site
   notify_staff: boolean; // texts/emails to staff, installers, warehouse, sales
   notify_customers: boolean; // texts/emails to customers (off until ready)
-  // Added to the customer bill and buried in the line prices. Not job costs,
-  // and not deducted from margin. The salesperson's gas is their share of the
-  // gas charge — it is not taken off the cost.
-  job_fuel_charge: number; // gas added to the customer bill
-  job_fuel_fee: number; // of that gas, the dollars that go to the salesperson
-  job_car_allowance: number; // vehicle allowance added to the customer bill
-  job_commission_pct: number; // commission, as a percent of the flooring sale, added to the bill
+  // Fuel is its own line on the customer bill. Car allowance and commission
+  // are internal costs and are not added to line prices. The salesperson's
+  // gas is their share of the fuel charge — it is not taken off the cost.
+  job_fuel_charge: number; // fuel line on the customer bill
+  job_fuel_fee: number; // of that fuel, the dollars that go to the salesperson
+  job_car_allowance: number; // vehicle allowance, an internal cost
+  job_commission_pct: number; // commission, as a percent of the flooring sale, an internal cost
   updated_at: string;
 }
 

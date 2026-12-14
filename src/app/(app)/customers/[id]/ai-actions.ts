@@ -9,7 +9,8 @@ import { listEstimatesForCustomer } from "@/lib/data/estimates";
 import { listJobsForCustomer } from "@/lib/data/jobs";
 import { listInvoicesForCustomer, invoiceAmountDue } from "@/lib/data/invoices";
 import { getOrgSettings } from "@/lib/data/org";
-import { optionTotals } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import { formatMoney } from "@/lib/format";
 
 export type MessageIntent =
@@ -83,7 +84,15 @@ export async function draftMessage(
       (e.accepted_option_id &&
         e.options?.find((o) => o.id === e.accepted_option_id)) ||
       e.options?.[0];
-    const total = opt ? optionTotals(opt.line_items ?? [], e.tax_rate).total : 0;
+    const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
+    const total = opt
+      ? customerBill(opt.line_items ?? [], {
+          taxRatePct: e.tax_rate,
+          discountKind: e.discount_kind,
+          discountValue: e.discount_value,
+          fuelCharge,
+        }).total
+      : 0;
     ctx.push(
       `Latest quote: "${e.title || "Estimate"}" — status ${e.status}${
         total ? `, about ${formatMoney(total)}` : ""

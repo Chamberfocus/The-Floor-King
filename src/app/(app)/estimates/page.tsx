@@ -28,19 +28,25 @@ import {
   resultCountLabel,
   roleSeesMoneyList,
 } from "@/lib/work-queues";
-import { optionTotals } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import { formatMoney, formatDate } from "@/lib/format";
 import { DeleteEstimateButton, ClearDraftsButton } from "./estimate-list-actions";
 
 export const metadata: Metadata = { title: "Estimates" };
 
-function headlineTotal(e: EstimateListRow): number {
+function headlineTotal(e: EstimateListRow, fuelCharge: number): number {
   const opts = e.options ?? [];
   const opt =
     (e.accepted_option_id && opts.find((o) => o.id === e.accepted_option_id)) ||
     opts[0];
   if (!opt) return 0;
-  return optionTotals(opt.line_items ?? [], e.tax_rate).total;
+  return customerBill(opt.line_items ?? [], {
+    taxRatePct: e.tax_rate,
+    discountKind: e.discount_kind,
+    discountValue: e.discount_value,
+    fuelCharge,
+  }).total;
 }
 
 export default async function EstimatesPage({
@@ -73,6 +79,7 @@ export default async function EstimatesPage({
     listError = queueFailureMessage(error);
   }
   const estimates = queue.rows;
+  const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
   const signals = listError
     ? null
     : await listEstimateClientSignals(estimates.map((e) => e.id));
@@ -164,7 +171,7 @@ export default async function EstimatesPage({
                 <DeleteEstimateButton id={e.id} />
               </div>
               <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3 text-xs text-muted-foreground">
-                <span className="font-medium text-foreground">{formatMoney(headlineTotal(e))}</span>
+                <span className="font-medium text-foreground">{formatMoney(headlineTotal(e, fuelCharge))}</span>
                 {signals?.viewsAvailable && e.sent_at ? (
                   <span>{estimateViewLabel(signals.byId.get(e.id)?.view_count ?? 0)}</span>
                 ) : null}
@@ -228,7 +235,7 @@ export default async function EstimatesPage({
                       : "—"}
                   </TableCell>
                   <TableCell className="text-right font-medium">
-                    {formatMoney(headlineTotal(e))}
+                    {formatMoney(headlineTotal(e, fuelCharge))}
                   </TableCell>
                   <TableCell className="text-right text-muted-foreground">
                     {formatDate(e.created_at)}

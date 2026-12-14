@@ -2,7 +2,8 @@
  * Build invoice item rows from an approval snapshot (Step 6 commercial SoT).
  * Never reads live estimate_line_items or job_line_items.
  */
-import { lineQty, lineSkipsAreaCartonMath, discountAmount, type CalcLine } from "@/lib/estimate-calc";
+import { lineBilledQty, lineSkipsAreaCartonMath, discountAmount, type CalcLine } from "@/lib/estimate-calc";
+import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
 import { lineDisplayUnit } from "@/lib/units";
 import { snapshotLinesAsEstimateLines } from "@/lib/approval-snapshot-view";
 import { customerLineLabel } from "@/lib/customer-scope";
@@ -16,7 +17,7 @@ function unitLabelFor(l: EstimateLineItem): string {
   });
 }
 
-/** One invoice item from an approved snapshot line (uses frozen line_total). */
+/** One invoice item from an approved snapshot line. Quantity × rate equals the frozen line total. */
 export function invoiceItemFromSnapshotLine(
   invoiceId: string,
   snapLine: ApprovalSnapshotLine,
@@ -31,29 +32,30 @@ export function invoiceItemFromSnapshotLine(
   rate: number;
 } {
   // Customer / invoice / portal copy strips wrap / carton-coverage TBD / qty TBD / order TBD identity — those stamps stay on stored lines so Builder / PO / WO / hydrate still skip leftover taped sq ft.
-  // lineQty still reads the stamped estimate description so wrap / carton TBD How many is the billed quantity.
   const label = customerLineLabel(estLine);
   const description = estLine.room ? `${estLine.room} — ${label}` : label;
-  if (estLine.line_type === "flat") {
+  const fullTotal = Number(snapLine.line_total) || 0;
+  if (estLine.line_type === "flat" || description === FUEL_LINE_LABEL) {
+    const amount = fullTotal || Number(estLine.flat_amount) || 0;
     return {
       invoice_id: invoiceId,
       position,
       description,
       quantity: 1,
       unit: "ea",
-      rate: Number(snapLine.line_total) || Number(estLine.flat_amount) || 0,
+      rate: amount,
     };
   }
-  const fullTotal = Number(snapLine.line_total) || 0;
-  const shownQty = Math.round(lineQty(estLine as CalcLine) * 100) / 100;
-  const adjRate = shownQty > 0 ? fullTotal / shownQty : 0;
+  const billed = lineBilledQty(estLine as CalcLine);
+  const quantity = billed.quantity;
+  const rate = quantity > 0 ? fullTotal / quantity : billed.rate;
   return {
     invoice_id: invoiceId,
     position,
     description,
-    quantity: shownQty,
+    quantity,
     unit: unitLabelFor(estLine),
-    rate: adjRate,
+    rate,
   };
 }
 
@@ -124,4 +126,41 @@ export function buildInvoiceItemsFromApprovalSnapshot(args: {
     taxRate: Number(payload.tax_rate) || 0,
     items,
   };
+}
+
+/** Put the frozen fuel line on a partial invoice that did not select it. */
+export function withFrozenFuelLine<
+  T extends {
+    invoice_id: string;
+    position: number;
+    description: string;
+    quantity: number;
+    unit: string;
+    rate: number;
+  },
+>(items: T[], payload: ApprovalSnapshotPayload, invoiceId: string): T[] {
+  const fuel = payload.option.lines.find((l) => l.description === FUEL_LINE_LABEL);
+  if (!fuel) return items;
+  const already = items.some(
+    (it) =>
+      it.description === FUEL_LINE_LABEL ||
+      it.description.endsWith(`— ${FUEL_LINE_LABEL}`),
+  );
+  if (already) return items;
+  const amount = Number(fuel.line_total) || Number(fuel.flat_amount) || 0;
+  if (!(amount > 0)) return items;
+  const fuelItem = {
+    invoice_id: invoiceId,
+    position: 0,
+    description: FUEL_LINE_LABEL,
+    quantity: 1,
+    unit: "ea",
+    rate: amount,
+  } as T;
+  const disc = items.findIndex((it) => it.description === "Discount");
+  const next =
+    disc >= 0
+      ? [...items.slice(0, disc), fuelItem, ...items.slice(disc)]
+      : [...items, fuelItem];
+  return next.map((it, i) => ({ ...it, position: i }));
 }

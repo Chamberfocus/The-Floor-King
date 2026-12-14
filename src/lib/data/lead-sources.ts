@@ -1,6 +1,7 @@
 import "server-only";
 import { createClient } from "@/lib/supabase/server";
-import { optionTotalsWithDiscount } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import type { LeadSourceRow, LeadSourceDetailOption, LeadSourceSpendRow } from "@/lib/types";
 
 /**
@@ -157,16 +158,17 @@ export async function getSourceRoiReport(
           optsByEst.set(o.estimate_id as string, arr);
         }
       }
+      const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
       for (const e of estimates) {
         const opts = optsByEst.get(e.id as string) ?? [];
         const opt = opts.find((o) => o.id === (e.accepted_option_id as string)) ?? opts[0];
         const total = opt
-          ? optionTotalsWithDiscount(
-              opt.line_items as never,
-              e.tax_rate as number,
-              e.discount_kind as string,
-              e.discount_value as number,
-            ).total
+          ? customerBill(opt.line_items as never, {
+              taxRatePct: e.tax_rate as number,
+              discountKind: e.discount_kind as string,
+              discountValue: e.discount_value as number,
+              fuelCharge,
+            }).total
           : 0;
         const cur = byCust.get(e.customer_id as string) ?? { count: 0, revenue: 0 };
         cur.count += 1;

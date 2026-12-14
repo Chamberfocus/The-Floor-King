@@ -1,9 +1,9 @@
 /**
- * Gas, car allowance, and commission are added to what the customer pays.
- * They are spread across the existing lines so the customer never sees a
- * separate fee, and they are not job costs — they do not reduce margin.
+ * Internal bill memos. The customer price itself is `estimateTotals`:
+ * quantity × rate, plus a fuel line. Car allowance and commission are costs,
+ * not part of that price.
  *
- * Of the gas charge, the salesperson's portion (settings: job_fuel_fee,
+ * Of the fuel charge, the salesperson's portion (settings: job_fuel_fee,
  * usually $50) is paid to the salesperson out of that charge. It is not a
  * second deduction and it is not taken off the job cost.
  */
@@ -39,9 +39,9 @@ export interface BillRecovery {
   commissionPct: number;
   commissionKind: CommissionOverrideKind;
   commissionOverridden: boolean;
-  /** fuel + car + commission. */
+  /** Fuel on the customer bill. Car and commission are not included. */
   added: number;
-  /** base + added. Pre-tax customer revenue. */
+  /** base + fuel. Pre-tax customer revenue. */
   customerRevenue: number;
 }
 
@@ -87,7 +87,7 @@ export function computeBillRecovery(
     overridePct: settings.commissionOverridePct,
     overrideAmount: settings.commissionOverrideAmount,
   });
-  const added = round2(fuelCharge + carAllowance + resolved.commission);
+  const added = round2(fuelCharge);
   return {
     baseRevenue: base,
     fuelCharge,
@@ -103,8 +103,9 @@ export function computeBillRecovery(
 }
 
 /**
- * Flooring sell that, once gas, car allowance, and commission are added,
- * lands on the customer pre-tax total the salesperson typed.
+ * Flooring sell that, once the fuel line is added, lands on the customer
+ * pre-tax total the salesperson typed. Car allowance and commission are not
+ * in that total.
  */
 export function flooringBaseForCustomerTotal(
   customerPretax: number,
@@ -112,20 +113,7 @@ export function flooringBaseForCustomerTotal(
 ): number {
   const target = Math.max(0, num(customerPretax));
   const fuel = Math.max(0, num(settings.fuelCharge));
-  const car = Math.max(0, num(settings.carAllowance));
-  const amount = settings.commissionOverrideAmount;
-  const amountSet =
-    amount !== null && amount !== undefined && String(amount).trim() !== "";
-  if (amountSet) {
-    return round2(Math.max(0, target - fuel - car - Math.max(0, num(amount))));
-  }
-  const pctRaw = settings.commissionOverridePct;
-  const pctSet =
-    pctRaw !== null && pctRaw !== undefined && String(pctRaw).trim() !== "";
-  const pct = Math.max(0, num(pctSet ? pctRaw : settings.commissionPct));
-  const rate = pct / 100;
-  if (rate >= 1) return round2(Math.max(0, target - fuel - car));
-  return round2(Math.max(0, (target - fuel - car) / (1 + rate)));
+  return round2(Math.max(0, target - fuel));
 }
 
 /**
@@ -163,23 +151,13 @@ export function spreadRecoveryOntoAmounts(
 }
 
 /**
- * Add buried dollars onto positive extended prices (quantity × rate).
- * A discount line (negative rate) is left alone.
+ * Kept so older call sites compile. Rates are not changed: a line total is
+ * quantity × rate, and fuel is its own line.
  */
 export function buryAddedOnExtendedPrices<
   T extends { quantity: number; rate: number },
->(items: T[], added: number): T[] {
-  const extended = items.map((it) => {
-    const ext = (Number(it.quantity) || 0) * (Number(it.rate) || 0);
-    return ext > 0 ? ext : 0;
-  });
-  const spread = spreadRecoveryOntoAmounts(extended, added);
-  return items.map((it, i) => {
-    if (!(extended[i] > 0)) return it;
-    const qty = Number(it.quantity) || 0;
-    if (!(qty > 0)) return it;
-    return { ...it, rate: spread[i] / qty };
-  });
+>(items: T[], _added: number): T[] {
+  return items;
 }
 
 /**
@@ -207,21 +185,21 @@ export interface PresentedBill {
 }
 
 /**
- * Customer-facing money. `discount` is the flooring discount (already
- * computed on the pre-add subtotal). The add is buried in the line totals.
+ * Customer-facing money from line totals that are already quantity × rate.
+ * `added` is ignored. Fuel belongs in `estimateTotals`, not spread onto lines.
  */
 export function presentCustomerBill(args: {
   lineTotals: number[];
   discount: number;
   taxRatePct: number | string | null | undefined;
-  added: number;
+  added?: number;
 }): PresentedBill {
-  const lineTotals = spreadRecoveryOntoAmounts(args.lineTotals, args.added);
+  const lineTotals = args.lineTotals.map((n) => round2(num(n)));
   const subtotal = round2(lineTotals.reduce((s, n) => s + n, 0));
   const discount = round2(
     Math.min(Math.max(0, num(args.discount)), Math.max(0, subtotal)),
   );
   const taxable = round2(subtotal - discount);
-  const tax = taxable * (num(args.taxRatePct) / 100);
-  return { lineTotals, subtotal, discount, tax, total: taxable + tax };
+  const tax = round2(taxable * (num(args.taxRatePct) / 100));
+  return { lineTotals, subtotal, discount, tax, total: round2(taxable + tax) };
 }

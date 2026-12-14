@@ -1,7 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { listAllEstimates } from "@/lib/data/estimates";
 import { getProfileNames } from "@/lib/data/customers";
-import { optionTotalsWithDiscount } from "@/lib/estimate-calc";
+import { customerBill } from "@/lib/estimate-calc";
+import { getBusinessSettings } from "@/lib/data/business-settings";
 import { LEAD_SOURCE_LABELS, type LeadSource } from "@/lib/types";
 
 export interface LeadSourceRow {
@@ -134,21 +135,21 @@ export async function getWinLossReport(
     const d = iso.slice(0, 10);
     return (!start || d >= start) && (!end || d <= end);
   };
-  // A deal is worth its true REVENUE: pre-tax (tax isn't ours) and after the
-  // discount the customer agreed to — the same basis the pipeline forecast
-  // uses, so the two pipeline views can't disagree on a quote's worth.
+  // The customer total on the estimate: flooring after discount, the fuel
+  // line, and tax. Same number as the estimates list and the estimate page.
+  const fuelCharge = Number((await getBusinessSettings()).job_fuel_charge) || 0;
   const dealValue = (e: (typeof estimates)[number]) => {
     const opts = e.options ?? [];
     const opt =
       (e.accepted_option_id && opts.find((o) => o.id === e.accepted_option_id)) ||
       opts[0];
     return opt
-      ? optionTotalsWithDiscount(
-          opt.line_items ?? [],
-          0,
-          e.discount_kind,
-          e.discount_value,
-        ).total
+      ? customerBill(opt.line_items ?? [], {
+          taxRatePct: e.tax_rate,
+          discountKind: e.discount_kind,
+          discountValue: e.discount_value,
+          fuelCharge,
+        }).total
       : 0;
   };
 

@@ -216,13 +216,13 @@ export default async function InvoicePage({
               ) : null}
               {invProfit.fleetUpkeep > 0 ? (
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Car allowance (on the bill)</span>
+                  <span>Car allowance (internal cost)</span>
                   <span className="tabular-nums">{formatMoney(invProfit.fleetUpkeep)}</span>
                 </div>
               ) : null}
               {invProfit.commission > 0 ? (
                 <div className="flex justify-between text-muted-foreground">
-                  <span>Commission ({invProfit.commissionPct}%) on the bill</span>
+                  <span>Commission ({invProfit.commissionPct}%) internal cost</span>
                   <span className="tabular-nums">{formatMoney(invProfit.commission)}</span>
                 </div>
               ) : null}
@@ -246,8 +246,8 @@ export default async function InvoicePage({
             {invProfit.cost === 0 ? (
               <p className="mt-2 text-xs text-muted-foreground">
                 No material or labor cost is on the source estimate yet. Add those
-                costs on the estimate for a true margin. Gas, car allowance, and
-                commission stay in the total.
+                costs on the estimate for a true margin. Fuel stays in the total.
+                Car allowance and commission come out of profit.
               </p>
             ) : null}
           </CardContent>
