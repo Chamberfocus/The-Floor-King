@@ -132,7 +132,7 @@ import { OnTheWayButton } from "./on-the-way-button";
 import { JobRollUp } from "./job-roll-up";
 import { MarkContacted } from "./mark-contacted";
 import { buildChecklistSlots } from "@/components/checklist-slots";
-import { getCustomerChecklists } from "@/lib/data/job-checklists";
+import { CONTACT_ACTIVITY_TYPES, getCustomerChecklists } from "@/lib/data/job-checklists";
 import { getCustomerEstimateAppointment } from "@/lib/data/scheduling";
 import { SubmitButton } from "@/components/ui/submit-button";
 import { setEstimateStatus } from "@/app/(app)/estimates/actions";
@@ -526,6 +526,10 @@ export default async function CustomerPage({
       status: task.status,
       sourceKey: task.source_key,
     })),
+    contacted: activities.some((activity) =>
+      (CONTACT_ACTIVITY_TYPES as readonly string[]).includes(activity.type),
+    ),
+    visitBooked: !!estimateAppointment,
   });
   // "Stage 6 of 12" — where they are on the linear spine, so the badge means
   // something without knowing the stage list by heart.

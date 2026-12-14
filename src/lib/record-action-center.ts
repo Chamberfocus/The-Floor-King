@@ -151,6 +151,13 @@ export function buildCustomerActionCenter(input: {
   openInvoices?: CustomerActionInvoice[];
   callbacks?: CustomerActionCallback[];
   tasks?: CustomerActionTask[];
+  /**
+   * Whether a person has logged a call, note, text, or email.
+   * Omit when the caller does not know — a blank file then stays quiet.
+   */
+  contacted?: boolean;
+  /** An estimate visit is already on the calendar. */
+  visitBooked?: boolean;
 }): RecordActionCenterModel {
   if (input.role === "customer" || input.role === "crew" || input.role === "warehouse") {
     return { ...EMPTY, quiet: "This record is not part of your work." };
@@ -230,7 +237,13 @@ export function buildCustomerActionCenter(input: {
   }
 
   if (depositNeeded) {
-    const link = { label: "Collect deposit", href: `/customers/${input.customerId}` };
+    const approvedId = approved[0]?.id ?? null;
+    const link = {
+      label: "Collect deposit",
+      href: approvedId
+        ? `/estimates/${approvedId}/invoice`
+        : `/customers/${input.customerId}#invoices`,
+    };
     if (!primary) primary = link;
     else secondary.push(link);
     if (!blocker) {
@@ -304,11 +317,48 @@ export function buildCustomerActionCenter(input: {
   if (stuck && !depositStage && seeMoney) {
     const reason = input.nextAction?.trim();
     if (!primary) {
-      primary = { label: "Open follow-up", href: `/customers/${input.customerId}` };
+      primary = { label: "Open follow-up", href: `/customers/${input.customerId}#activity` };
     }
     if (!blocker && reason) also = also ?? reason;
   } else if (followDue && seeMoney && !depositNeeded && !primary) {
-    primary = { label: "Follow up", href: `/customers/${input.customerId}` };
+    primary = { label: "Follow up", href: `/customers/${input.customerId}#activity` };
+  }
+
+  // The sale itself, before any job exists. One step at a time, in the order
+  // the customer experiences it: talk, book the visit, price the work, send it.
+  // A declined estimate is a finished conversation and does not restart this.
+  const openEstimates = estimates.filter((row) => row.status !== "declined");
+  const saleStillOpen = estimates.length === 0 || openEstimates.length > 0;
+  const draft = openEstimates.find((row) => row.status === "draft") ?? null;
+  const sentOrLater = openEstimates.some(
+    (row) => row.status === "sent" || row.status === "approved" || row.status === "changes_requested",
+  );
+  if (!primary && saleStillOpen && seeMoney && jobs.length === 0) {
+    if (draft && !sentOrLater) {
+      primary = { label: "Send the estimate", href: `/estimates/${draft.id}` };
+      also = also ?? "The customer does not have this price yet.";
+    } else if (openEstimates.length === 0 && input.contacted === false) {
+      primary = { label: "Log the call", href: `/customers/${input.customerId}#activity` };
+      also = also ?? "Write down the conversation before you leave this customer.";
+    } else if (openEstimates.length === 0 && input.visitBooked === false) {
+      primary = {
+        label: "Book the visit",
+        href: `/customers/${input.customerId}?schedule=estimate#overview`,
+      };
+      also = also ?? "The customer is waiting on a time to measure.";
+    } else if (openEstimates.length === 0 && input.visitBooked === true) {
+      primary = {
+        label: "Build the estimate",
+        href: `/estimates/guided?customer=${input.customerId}`,
+      };
+      also = also ?? "The visit is booked. Price the job before it goes cold.";
+    }
+  }
+  if (!primary && !followDue && sent.length && sent[0]?.sentAt) {
+    const due = new Date(sent[0].sentAt);
+    due.setUTCDate(due.getUTCDate() + DEFAULT_ESTIMATE_FOLLOWUP_DAYS);
+    const when = shortDate(due.toISOString());
+    if (when) also = also ?? `Call the customer by ${when} if they have not answered.`;
   }
 
   const taskNoise = new Set<string>();

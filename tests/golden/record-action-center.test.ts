@@ -32,7 +32,10 @@ describe("record action center", () => {
         },
       ],
     });
-    expect(model.primary).toMatchObject({ label: "Collect deposit", href: "/customers/cust-dan" });
+    expect(model.primary).toMatchObject({
+      label: "Collect deposit",
+      href: "/estimates/e1/invoice",
+    });
     expect(model.secondary).toContainEqual({ label: "Schedule install", href: "/jobs/job-dan" });
     expect(model.also).toContain("does not hold");
     expect(model.blocker).toBeNull();
@@ -401,7 +404,8 @@ describe("record action center", () => {
       estimates: [{ id: "e", status: "approved" }],
       jobs: [{ id: "j", title: "Mine", status: "unscheduled", hasMaterialNeed: false }],
     });
-    expect(model.primary?.href).toBe("/customers/mine");
+    expect(model.primary?.href).toBe("/estimates/e/invoice");
+    expect(model.primary?.href).not.toContain("/customers/someone-else");
     expect(model.secondary[0]?.href).toBe("/jobs/j");
   });
 
@@ -486,6 +490,75 @@ describe("record action center", () => {
     });
     expect(hidden.primary).toBeNull();
     expect(JSON.stringify(hidden)).not.toContain("Deposit");
+  });
+
+  it("tells a salesperson to log the call before anything else exists", () => {
+    const model = customer("salesman", {
+      contacted: false,
+      visitBooked: false,
+    });
+    expect(model.primary).toMatchObject({
+      label: "Log the call",
+      href: "/customers/c1#activity",
+    });
+    expect(model.quiet).toBeNull();
+    expect(model.also).toContain("conversation");
+  });
+
+  it("books the visit once the conversation is logged and no estimate exists", () => {
+    const model = customer("salesman", {
+      contacted: true,
+      visitBooked: false,
+    });
+    expect(model.primary).toMatchObject({
+      label: "Book the visit",
+      href: "/customers/c1?schedule=estimate#overview",
+    });
+  });
+
+  it("opens the guided estimate after the visit is booked", () => {
+    const model = customer("salesman", {
+      contacted: true,
+      visitBooked: true,
+    });
+    expect(model.primary).toMatchObject({
+      label: "Build the estimate",
+      href: "/estimates/guided?customer=c1",
+    });
+  });
+
+  it("sends a draft before it asks for another visit", () => {
+    const model = customer("salesman", {
+      contacted: true,
+      visitBooked: true,
+      estimates: [{ id: "e-draft", status: "draft" }],
+    });
+    expect(model.primary).toMatchObject({
+      label: "Send the estimate",
+      href: "/estimates/e-draft",
+    });
+    expect(model.also).toContain("does not have this price");
+  });
+
+  it("leaves a declined estimate alone instead of restarting the sale", () => {
+    const model = customer("salesman", {
+      contacted: true,
+      visitBooked: false,
+      estimates: [{ id: "e", status: "declined" }],
+    });
+    expect(model.primary).toBeNull();
+    expect(model.quiet).toBe("You're caught up on this customer.");
+  });
+
+  it("names the day to call when a fresh estimate is waiting on the customer", () => {
+    const model = customer("office", {
+      contacted: true,
+      visitBooked: true,
+      estimates: [{ id: "e", status: "sent", sentAt: "2026-09-24T12:00:00Z" }],
+    });
+    expect(model.quiet).toBe("A follow-up is scheduled on this file.");
+    expect(model.primary?.label).not.toBe("Follow up");
+    expect(model.also).toContain("Sep 26");
   });
 
   it("ignores null dates instead of inventing history", () => {
