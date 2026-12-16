@@ -736,7 +736,7 @@ export default async function WarehousePage({
             Customer threads are in Shop talk
           </Link>
         </div>
-        <WarehouseNotes notes={warehouseNotes} canPost />
+        <WarehouseNotes notes={warehouseNotes} canPost role={profile.role} />
       </div>
 
       {/* Incoming deliveries — check what arrived against what was ordered.
