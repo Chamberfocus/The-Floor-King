@@ -205,6 +205,22 @@ export async function createSmartEstimate(
     .single();
   if (optErr || !opt) return { error: optErr?.message || "Couldn't create the option." };
 
+  // The catalog style number rides on each line so the work order and the
+  // purchase order name the exact product. The guided form does not carry it,
+  // so look it up once here from the products the lines point at.
+  const productIds = [...new Set(lines.map((l) => l.product_id).filter(Boolean))] as string[];
+  const skuByProduct = new Map<string, string>();
+  if (productIds.length) {
+    const { data: prods } = await supabase
+      .from("products")
+      .select("id, sku")
+      .in("id", productIds);
+    for (const p of prods ?? []) {
+      const sku = String(p.sku ?? "").trim();
+      if (sku) skuByProduct.set(p.id as string, sku);
+    }
+  }
+
   const rows = lines.map((l, i) => {
     // Wrap / carton TBD / qty TBD How many is already the order. Leftover
     // taped sq ft is not saved as measured area — except prep bag lines.
@@ -233,6 +249,7 @@ export async function createSmartEstimate(
     manufacturer: l.manufacturer || null,
     style: l.style || null,
     color: l.color || null,
+    item_no: (l.product_id ? skuByProduct.get(l.product_id) : null) ?? null,
     from_stock: !!l.from_stock,
     sqft_per_box: l.sqft_per_box && l.sqft_per_box > 0 ? l.sqft_per_box : null,
     is_fill: !!l.is_fill,

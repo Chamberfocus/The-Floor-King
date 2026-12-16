@@ -1147,6 +1147,20 @@ export async function setJobArrivalWindow(formData: FormData): Promise<void> {
   }
 }
 
+/**
+ * Reserve stock and write the draft purchase orders now, so the job page shows
+ * them the moment it opens. Elevated: the trigger may be a customer's portal
+ * approval. A purchasing failure never undoes the job — the work-order lines
+ * are already saved, and purchasing can be re-run from the job.
+ */
+async function prepareMaterialsNow(jobId: string): Promise<void> {
+  try {
+    await prepareJobMaterialsFor(jobId, { admin: true });
+  } catch (error) {
+    console.error("[ensureJobForEstimate] materials prep failed", jobId, error);
+  }
+}
+
 /** Create a job from an estimate (uses the accepted option, or the first one). */
 /**
  * Create the job for an approved estimate — idempotent and reusable. Runs with
@@ -1198,6 +1212,8 @@ export async function ensureJobForEstimate(
         !!est.current_approval_snapshot_id;
       if (approvedFresh) {
         const restamp = await restampJobScopeIfPristine(admin, existing.id as string);
+        // A restamped job had no purchase orders yet: write them for the new scope.
+        if (restamp.restamped) await prepareMaterialsNow(existing.id as string);
         if (restamp.restamped && optionId) {
           const { data: optLines } = await admin
             .from("estimate_line_items")
@@ -1330,9 +1346,9 @@ export async function ensureJobForEstimate(
     // Idempotent — skips if lines already exist (race / retry).
     await seedJobScopeIfEmpty(admin, job.id as string);
 
-    // Reserve stock + build POs for special-order items right after the win.
-    // Elevated, since the trigger may be a customer's portal session.
-    after(() => prepareJobMaterialsFor(job.id as string, { admin: true }));
+    // Reserve stock + build POs for special-order items before the page moves
+    // on, so the job never opens looking like nothing was ordered.
+    await prepareMaterialsNow(job.id as string);
 
     revalidatePath("/jobs");
     if (est.customer_id) revalidatePath(`/customers/${est.customer_id}`);

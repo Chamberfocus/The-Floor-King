@@ -11,6 +11,7 @@
  *   - Physical material need  → lineOrderQty   (stage / reserve / pull / PO)
  */
 import { lineOrderQty, lineQty, type CalcLine } from "@/lib/estimate-calc";
+import { FUEL_LINE_ID } from "@/lib/estimate-totals";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -68,6 +69,55 @@ export function buildJobLineSeedRows<T extends object>(
     row.job_id = jobId;
     return row as T & { job_id: string };
   });
+}
+
+/**
+ * Fields the work order and purchase orders need that approval copies made
+ * before migration 0524 left out. Filled from the estimate line with the same
+ * id; a field the copy did set stays exactly as approved.
+ */
+const OPERATIONAL_FILL_KEYS = [
+  "material_cost",
+  "labor_cost",
+  "from_stock",
+  "is_fill",
+  "is_optional",
+  "coverage_sqft",
+  "coverage_thickness_in",
+  "prep_thickness_in",
+  "prep_key",
+  "item_no",
+] as const;
+
+/**
+ * The approved copy's lines, ready to become work-order lines.
+ *
+ * - The fuel charge is billing, not work: it is dropped. Its id is not a uuid,
+ *   so copying it made the whole work-order insert fail.
+ * - Fields an older copy omitted are filled from the live estimate line.
+ */
+export function operationalSnapshotLines<
+  S extends { id?: string | null },
+  L extends { id?: string | null },
+>(snapshotLines: readonly S[], liveLines: readonly L[]): S[] {
+  const liveById = new Map<string, L>();
+  for (const line of liveLines) {
+    if (line.id) liveById.set(line.id, line);
+  }
+  return snapshotLines
+    .filter((line) => line.id !== FUEL_LINE_ID)
+    .map((line) => {
+      const live = line.id ? liveById.get(line.id) : undefined;
+      if (!live) return line;
+      const next = { ...(line as Record<string, unknown>) };
+      const fromLive = live as Record<string, unknown>;
+      for (const key of OPERATIONAL_FILL_KEYS) {
+        const mine = next[key];
+        const missing = mine === undefined || (key === "item_no" && !String(mine ?? "").trim());
+        if (missing && fromLive[key] !== undefined) next[key] = fromLive[key];
+      }
+      return next as S;
+    });
 }
 
 /**
