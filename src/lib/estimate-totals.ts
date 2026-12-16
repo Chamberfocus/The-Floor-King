@@ -7,6 +7,12 @@
  */
 
 export const FUEL_LINE_LABEL = "Fuel charge";
+/**
+ * Id of the fuel line on an approval snapshot (the SQL builder,
+ * build_estimate_approval_payload_live, writes the same literal). It is not a
+ * real estimate line, so it is never copied onto the work order.
+ */
+export const FUEL_LINE_ID = "fuel-charge";
 
 export interface EstimateMoneyLine {
   quantity: number;

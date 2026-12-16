@@ -11,6 +11,7 @@
 import {
   buildJobLineSeedRows,
   jobScopeMayRestamp,
+  operationalSnapshotLines,
   preferSnapshotLinesForSeed,
   resolveOperationalLines,
   shouldSeedJobScope,
@@ -24,6 +25,7 @@ type ScopeDb = { from: (table: string) => any };
 function snapshotLinesToSeedRows(
   payload: unknown,
   jobId: string,
+  liveLines: readonly { id?: string | null }[],
 ): object[] | null {
   if (!payload || typeof payload !== "object") return null;
   const option = (payload as { option?: { lines?: unknown } }).option;
@@ -33,7 +35,12 @@ function snapshotLinesToSeedRows(
   // Exclusive carpet-tile approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays off carton math. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box
   // Hard-surface approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft. Wrap / count How many stays off carton math. Do not invent coverage.
   // Snapshot seed now carries coverage so operational carton math from sq ft ÷ coverage is the pull, not leftover taped sq ft.
-  return buildJobLineSeedRows(lines as object[], jobId);
+  const work = operationalSnapshotLines(
+    lines as { id?: string | null }[],
+    liveLines,
+  );
+  if (!work.length) return null;
+  return buildJobLineSeedRows(work as object[], jobId);
 }
 
 /**
@@ -60,6 +67,12 @@ export async function seedJobScopeIfEmpty(
     .maybeSingle();
   if (!job?.option_id) return { seeded: false, lineCount: 0 };
 
+  const { data: liveLines } = await db
+    .from("estimate_line_items")
+    .select("*")
+    .eq("option_id", job.option_id)
+    .order("position", { ascending: true });
+
   let snapshotRows: object[] | null = null;
   const estimateId = job.estimate_id as string | null;
   if (estimateId) {
@@ -75,15 +88,13 @@ export async function seedJobScopeIfEmpty(
         .select("payload")
         .eq("id", snapId)
         .maybeSingle();
-      snapshotRows = snapshotLinesToSeedRows(snap?.payload, jobId);
+      snapshotRows = snapshotLinesToSeedRows(
+        snap?.payload,
+        jobId,
+        (liveLines ?? []) as { id?: string | null }[],
+      );
     }
   }
-
-  const { data: liveLines } = await db
-    .from("estimate_line_items")
-    .select("*")
-    .eq("option_id", job.option_id)
-    .order("position", { ascending: true });
 
   // Exclusive carpet-tile approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft — mixed stretch-in + tile and unanswered carpet stay cuts. Wrap / count How many stays off carton math. Do not invent coverage. Do not invent a carpet-tile category. Do not infer exclusive tile from unit=box
   // Hard-surface approval-snapshot job-seed carton coverage from sq ft ÷ coverage is the pull, not leftover taped sq ft. Wrap / count How many stays off carton math. Do not invent coverage.

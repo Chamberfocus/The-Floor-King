@@ -11,7 +11,7 @@ import {
   lineTotal,
   type CalcLine,
 } from "@/lib/estimate-calc";
-import { FUEL_LINE_LABEL } from "@/lib/estimate-totals";
+import { FUEL_LINE_ID, FUEL_LINE_LABEL } from "@/lib/estimate-totals";
 import type {
   Estimate,
   EstimateLineItem,
@@ -92,6 +92,18 @@ export interface ApprovalSnapshotLine {
   /** Staff-only ops flags copied onto job_line_items at seed. */
   from_stock?: boolean;
   is_fill?: boolean;
+  /**
+   * What the work order and purchase order need from the approved copy.
+   * Staff-only: the customer projection is an allowlist and drops these.
+   * Do not add them to CUSTOMER_SAFE_SNAPSHOT_LINE_KEYS.
+   */
+  material_cost?: number | null;
+  labor_cost?: number | null;
+  is_optional?: boolean;
+  coverage_sqft?: number | null;
+  coverage_thickness_in?: number | null;
+  prep_thickness_in?: number | null;
+  prep_key?: string | null;
 }
 
 /** Keys that must never appear on a customer-facing approval payload. */
@@ -371,13 +383,20 @@ export function buildApprovalSnapshotPayload(args: {
     order_as_roll: l.order_as_roll,
     from_stock: !!l.from_stock,
     is_fill: !!l.is_fill,
+    material_cost: l.material_cost ?? null,
+    labor_cost: l.labor_cost ?? null,
+    is_optional: !!l.is_optional,
+    coverage_sqft: l.coverage_sqft ?? null,
+    coverage_thickness_in: l.coverage_thickness_in ?? null,
+    prep_thickness_in: l.prep_thickness_in ?? null,
+    prep_key: l.prep_key ?? null,
   }));
   const snapshotLines =
     bill.fuel > 0
       ? [
           ...productLines,
           {
-            id: "fuel-charge",
+            id: FUEL_LINE_ID,
             position: 100000,
             room: null,
             description: FUEL_LINE_LABEL,
