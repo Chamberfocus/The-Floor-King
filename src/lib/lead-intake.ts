@@ -15,6 +15,22 @@ export function canOwnSalesLead(role: string | null | undefined): boolean {
   return role === "admin" || isSalesBookRole(role);
 }
 
+/**
+ * Should handing this file to `assigneeRole` also make them its salesperson?
+ *
+ * A salesman / sales manager always becomes the salesperson. The owner (admin)
+ * sells too, so an admin becomes the salesperson only when the file has none
+ * yet — handing a step to the admin must not take the file off its salesperson.
+ * Same people the Add-customer picker offers (`canOwnSalesLead`).
+ */
+export function assignmentSetsSalesperson(input: {
+  assigneeRole: string | null | undefined;
+  currentSalespersonId: string | null | undefined;
+}): boolean {
+  if (isSalesBookRole(input.assigneeRole)) return true;
+  return canOwnSalesLead(input.assigneeRole) && !input.currentSalespersonId;
+}
+
 export function assignedLeadOwner(input: {
   actorId: string;
   actorRole: string;
