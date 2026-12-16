@@ -21,8 +21,8 @@ function isPublicPath(pathname: string) {
 
 /**
  * Refreshes the Supabase auth session on every request and enforces auth:
- * unauthenticated users are redirected to /login; signed-in users hitting
- * /login are sent home. Sign-in and sign-out posts skip the refresh so the
+ * unauthenticated users are redirected to /login. Signed-in users on /login
+ * are routed by the login page itself (see there). Sign-in and sign-out posts skip the refresh so the
  * old session cannot be written back.
  */
 export async function updateSession(request: NextRequest) {
@@ -72,12 +72,9 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(redirectUrl);
   }
 
-  if (user && pathname === "/login") {
-    const redirectUrl = request.nextUrl.clone();
-    redirectUrl.pathname = "/";
-    redirectUrl.search = "";
-    return NextResponse.redirect(redirectUrl);
-  }
+  // A signed-in person may stay on /login. The login page sends them home when
+  // their profile loads and explains when it doesn't. Bouncing /login to "/"
+  // here looped forever for a login with no profile ("/" sends them back).
 
   return supabaseResponse;
 }
