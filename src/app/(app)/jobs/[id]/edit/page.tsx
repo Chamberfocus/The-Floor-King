@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
+import { JOB_EDIT_ROLES } from "@/lib/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { JobForm } from "../../job-form";
 import type { Job } from "@/lib/types";
@@ -23,7 +24,7 @@ export default async function EditJobPage({
 }: {
   params: Promise<{ id: string }>;
 }) {
-  await requireRole(["admin", "office", "sales_manager", "scheduler"]);
+  await requireRole([...JOB_EDIT_ROLES]);
   const { id } = await params;
 
   const supabase = await createClient();

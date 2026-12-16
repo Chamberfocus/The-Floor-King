@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { requireRole } from "@/lib/auth";
+import { JOB_CLOSEOUT_ROLES } from "@/lib/job-access";
 import { createClient } from "@/lib/supabase/server";
 import { CloseoutForm } from "./closeout-form";
 import { suggestedActuals, type IssueInput } from "./actions";
@@ -20,7 +21,7 @@ export default async function CloseoutPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ back?: string }>;
 }) {
-  await requireRole(["admin", "office", "sales_manager"]);
+  await requireRole([...JOB_CLOSEOUT_ROLES]);
   const { id } = await params;
   const rawBack = (await searchParams).back ?? null;
   // In-app paths only — a caller-supplied absolute URL would be an open redirect.

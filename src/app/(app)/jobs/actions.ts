@@ -1,5 +1,6 @@
 "use server";
 
+import { canEditJob } from "@/lib/job-access";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { redirect } from "next/navigation";
@@ -1475,7 +1476,7 @@ export async function updateJob(
   const profile = await getProfile();
   if (
     !profile ||
-    !["admin", "office", "sales_manager", "scheduler"].includes(profile.role)
+    !canEditJob(profile.role)
   ) {
     return { error: "Not authorized." };
   }

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { canCloseOutJob, canEditJob } from "@/lib/job-access";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
@@ -210,6 +211,10 @@ export default async function JobPage({
   const profile = await requireProfile();
   const isStaff = profile.role === "admin" || profile.role === "office";
   const canManageMaterials = isStaff || profile.role === "sales_manager";
+  // Same lists the Edit and Close-out pages guard with. Hiding the buttons
+  // left a sales manager or the scheduler with no way in from the job.
+  const showEditJob = canEditJob(profile.role);
+  const showCloseOut = canCloseOutJob(profile.role);
 
   const job = await getJob(id);
   if (!job) notFound();
@@ -802,33 +807,35 @@ export default async function JobPage({
             My commission
           </Link>
         ) : null}
-        {isStaff || isAssignedToMe ? (
+        {showEditJob || showCloseOut || isStaff || isAssignedToMe ? (
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+            {showEditJob ? (
+              <Link
+                href={`/jobs/${id}/edit`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                <Pencil className="size-4" /> Edit
+              </Link>
+            ) : null}
+            {showCloseOut ? (
+              <Link
+                href={`/jobs/${id}/closeout`}
+                className={buttonVariants({
+                  variant: job.closed_out_at ? "outline" : "default",
+                  size: "sm",
+                })}
+              >
+                <Scale className="size-4" />
+                {job.closed_out_at ? "Costs" : "Close out"}
+              </Link>
+            ) : null}
             {isStaff ? (
-              <>
-                <Link
-                  href={`/jobs/${id}/edit`}
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  <Pencil className="size-4" /> Edit
-                </Link>
-                <Link
-                  href={`/jobs/${id}/closeout`}
-                  className={buttonVariants({
-                    variant: job.closed_out_at ? "outline" : "default",
-                    size: "sm",
-                  })}
-                >
-                  <Scale className="size-4" />
-                  {job.closed_out_at ? "Costs" : "Close out"}
-                </Link>
-                <Link
-                  href={`/jobs/${id}/true-up`}
-                  className={buttonVariants({ variant: "outline", size: "sm" })}
-                >
-                  True-up
-                </Link>
-              </>
+              <Link
+                href={`/jobs/${id}/true-up`}
+                className={buttonVariants({ variant: "outline", size: "sm" })}
+              >
+                True-up
+              </Link>
             ) : null}
             {installProps ? (
               <div className="w-full sm:w-auto">

@@ -4,8 +4,9 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { assertRole } from "@/lib/auth";
+import { JOB_CLOSEOUT_ROLES } from "@/lib/job-access";
 
-const OFFICE = ["admin", "office", "sales_manager"] as const;
+const OFFICE = JOB_CLOSEOUT_ROLES;
 
 export interface IssueInput {
   code: string;
