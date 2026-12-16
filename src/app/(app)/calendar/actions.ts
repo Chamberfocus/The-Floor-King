@@ -1,5 +1,6 @@
 "use server";
 
+import { claimSalespersonIfUnassigned } from "@/lib/data/customer-salesperson";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentType } from "@/lib/data/booking";
@@ -136,6 +137,13 @@ export async function createAppointment(formData: FormData): Promise<void> {
     .single();
 
   if (created?.id) await syncAppointmentToGoogle(created.id as string);
+  if (created?.id) {
+    await claimSalespersonIfUnassigned(
+      supabase,
+      customerId,
+      nul(formData.get("salesperson_id")),
+    );
+  }
 
   // Confirm to the customer when we have contact info.
   let email = nul(formData.get("contact_email"));
@@ -234,6 +242,13 @@ export async function rescheduleAppointment(formData: FormData): Promise<void> {
 
   await supabase.from("appointments").update(update).eq("id", id);
   await syncAppointmentToGoogle(id);
+  if (repRaw !== null) {
+    await claimSalespersonIfUnassigned(
+      supabase,
+      (appt?.customer_id as string | null) ?? null,
+      nul(repRaw),
+    );
+  }
   revalidatePath("/calendar");
   revalidatePath("/schedule");
   if (appt?.customer_id) revalidatePath(`/customers/${appt.customer_id}`);
@@ -295,6 +310,13 @@ export async function confirmRequest(formData: FormData): Promise<void> {
   }
   await supabase.from("appointments").update(update).eq("id", id);
   await syncAppointmentToGoogle(id);
+  if (repRaw !== null) {
+    await claimSalespersonIfUnassigned(
+      supabase,
+      (appt.customer_id as string | null) ?? null,
+      nul(repRaw),
+    );
+  }
 
   // Notify the client.
   const startsAt =

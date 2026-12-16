@@ -8,9 +8,14 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { employeeDbError } from "@/lib/employee-error";
 import { sendEmail, emailLayout, siteUrl } from "@/lib/notify";
-import { leadAcceptanceForAssignment, seesEveryLead } from "@/lib/lead-acceptance";
+import {
+  isSalesBookRole,
+  leadAcceptanceForAssignment,
+  seesEveryLead,
+} from "@/lib/lead-acceptance";
 import {
   assignedLeadOwner,
+  assignmentSetsSalesperson,
   canAssignLead,
   leadStageForVisit,
   leadVisitAddress,
@@ -783,6 +788,7 @@ export async function reassignCustomer(
   // to Debbie/Fernando (non-sales roles) moves only the current owner.
   let toName: string | null = null;
   let isSalesperson = false;
+  let assigneeIsSalesRole = false;
   let assigneeEmail: string | null = null;
   let assigneePhone: string | null = null;
   if (toUser) {
@@ -792,9 +798,12 @@ export async function reassignCustomer(
       .eq("id", toUser)
       .maybeSingle();
     toName = (p?.full_name as string) || (p?.email as string) || null;
-    isSalesperson = ["salesman", "sales_manager"].includes(
-      (p?.role as string) ?? "",
-    );
+    const role = (p?.role as string) ?? "";
+    assigneeIsSalesRole = isSalesBookRole(role);
+    isSalesperson = assignmentSetsSalesperson({
+      assigneeRole: role,
+      currentSalespersonId: (cust?.assigned_to as string | null) ?? null,
+    });
     assigneeEmail = (p?.email as string | null) ?? null;
     assigneePhone = (p?.phone as string | null) ?? null;
   }
@@ -802,7 +811,7 @@ export async function reassignCustomer(
   const acceptance = leadAcceptanceForAssignment({
     actorId: user?.id ?? "",
     assigneeId: toUser,
-    assigneeIsSales: isSalesperson,
+    assigneeIsSales: assigneeIsSalesRole,
   });
   const patch: Record<string, unknown> = { workflow_owner_id: toUser };
   if (isSalesperson) patch.assigned_to = toUser;

@@ -1,5 +1,6 @@
 "use server";
 
+import { claimSalespersonIfUnassigned } from "@/lib/data/customer-salesperson";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { syncAppointmentToGoogle } from "@/lib/data/google-calendar";
@@ -146,6 +147,7 @@ export async function bookEstimateAppointment(formData: FormData): Promise<void>
     .select("id")
     .single();
   if (newAppt?.id) await syncAppointmentToGoogle(newAppt.id as string);
+  await claimSalespersonIfUnassigned(supabase, customerId, salespersonId);
   await supabase.from("activities").insert({
     customer_id: customerId,
     user_id: user?.id ?? null,

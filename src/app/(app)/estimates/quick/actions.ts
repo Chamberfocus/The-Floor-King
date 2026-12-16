@@ -80,6 +80,9 @@ export async function createQuickEstimate(input: QuickEstimateInput): Promise<{
         email: input.newCustomer?.email.trim() || null,
         stage: "quoted",
         created_by: user?.id ?? null,
+        // Whoever writes the quote is its salesperson, like every other
+        // create path. A blank salesperson read "Unassigned" on the file.
+        assigned_to: user?.id ?? null,
       },
       useExistingId: input.useExistingId,
       forceCreate: input.forceCreate,
